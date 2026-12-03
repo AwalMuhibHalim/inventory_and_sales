@@ -32,7 +32,21 @@ jobs:
         run: yes | flutter doctor --android-licenses || true
 
       - name: Install Android API 37 platform
-        run: sdkmanager "platforms;android-37"
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk_root" ]]; then
+            echo "ANDROID_HOME and ANDROID_SDK_ROOT are both unset."
+            exit 1
+          fi
+
+          sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          if [[ -z "$sdkmanager_path" ]]; then
+            echo "sdkmanager was not found under $sdk_root/cmdline-tools."
+            exit 1
+          fi
+
+          "$sdkmanager_path" "platforms;android-37"
 
       - name: Install dependencies
         run: flutter pub get

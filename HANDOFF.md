@@ -92,7 +92,7 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
     2. `actions/setup-java@v5` (`temurin`, `java-version: '17'`)
     3. `subosito/flutter-action@v2` (`channel: stable`, `cache: true`)
     4. `yes | flutter doctor --android-licenses || true`
-    5. `sdkmanager "platforms;android-37"`
+    5. Locate `sdkmanager` under `$ANDROID_HOME/cmdline-tools` (or `$ANDROID_SDK_ROOT/cmdline-tools`) and install `platforms;android-37`.
     6. `flutter pub get`
     7. `flutter analyze --no-fatal-infos --no-fatal-warnings`
     8. `flutter build apk --release --verbose`
