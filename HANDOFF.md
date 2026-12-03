@@ -70,6 +70,8 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
 * **`android/gradle.properties`**:
   * `org.gradle.jvmargs` diubah dari `-Xmx8G -XX:MaxMetaspaceSize=4G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` menjadi `-Xmx4G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` agar aman untuk memori runner CI.
   * Flag lain tetap: `android.useAndroidX=true`, `android.newDsl=false`, `android.builtInKotlin=false`.
+* **`android/build.gradle.kts`**:
+  * Menambahkan konfigurasi `subprojects` untuk plugin `com.android.library` (`LibraryAndroidComponentsExtension.finalizeDsl`) agar library plugin dengan `compileSdk < 36` (seperti `file_picker` 8.3.7 yang memakai `android-34`) otomatis dinaikkan ke `compileSdk = 36` sesuai kebutuhan `flutter_plugin_android_lifecycle`.
 * **`android/settings.gradle.kts`**:
   * `dev.flutter.flutter-plugin-loader` `1.0.0`
   * `com.android.application` dinaikkan dari `9.0.1` ke `9.1.1` (memenuhi syarat minimum Flutter `3.50.1`)
@@ -107,7 +109,7 @@ Remote GitHub: `https://github.com/AwalMuhibHalim/inventory_and_sales.git` (bran
 | `cfdd253` | `fix analyzer config for flutter` | `Analyze code` lolos; gagal di `Build APK (Release)` karena Gradle `9.1.0 < 9.3.1` |
 | `889ab67` | `Upgrade Gradle wrapper to 9.3.1 for Flutter 3.50.1` | `Analyze code` lolos; gagal di `Build APK (Release)` (run `47160816621`) |
 | `0b48ff3` | `Tune Gradle JVM memory and CI workflow for release APK` | Run `47163054369`: `Accept Android SDK licenses`, `Install dependencies`, dan `Analyze code` **sukses**; gagal di `Build APK (Release)` karena AGP `9.0.1` < minimum Flutter `3.50.1` (`9.1.1`) |
-| *(pending commit)* | Upgrade `com.android.application` di `android/settings.gradle.kts` dari `9.0.1` ke `9.1.1` | Menunggu `git push` untuk memicu build ulang |
+| *(pending commit)* | Upgrade `com.android.application` di `android/settings.gradle.kts` dari `9.0.1` ke `9.1.1` & naikkan `compileSdk` subproject library ke `36` di `android/build.gradle.kts` | Menunggu `git push` untuk memicu build ulang |
 
 > **Catatan Lingkungan Lokal:** Pada mesin Windows ini tidak terpasang `flutter`/`dart` CLI di `PATH` dan daemon Docker Desktop tidak berjalan, sehingga verifikasi lokal belum dilakukan.
 
