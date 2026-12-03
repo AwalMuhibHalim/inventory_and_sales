@@ -21,14 +21,27 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _index = 0;
+  int _historyRevision = 0;
+  int _reportRevision = 0;
+  int _dashboardRevision = 0;
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user!;
     final syncConfigured = context.watch<SyncProvider>().settings.isConfigured;
     final screens = user.isAdmin
-        ? const [DashboardScreen(), InventoryScreen(), SalesScreen(), HistoryScreen(), SalesReportScreen(), UserManagementScreen()]
-        : const [SalesScreen(), HistoryScreen()];
+        ? [
+            DashboardScreen(key: ValueKey('dashboard-$_dashboardRevision')),
+            const InventoryScreen(), const SalesScreen(),
+            HistoryScreen(key: ValueKey('history-$_historyRevision')),
+            SalesReportScreen(key: ValueKey('report-$_reportRevision')),
+            const UserManagementScreen(),
+          ]
+        : [
+            const SalesScreen(),
+            HistoryScreen(key: ValueKey('history-$_historyRevision')),
+            SalesReportScreen(key: ValueKey('report-$_reportRevision')),
+          ];
     final destinations = user.isAdmin
         ? const [
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Dashboard'),
@@ -41,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
         : const [
             NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Penjualan'),
             NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Riwayat'),
+            NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart), label: 'Laporan'),
           ];
     final selectedIndex = _index < screens.length ? _index : 0;
     return Scaffold(
@@ -69,7 +83,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ]),
         )),
         Expanded(child: IndexedStack(index: selectedIndex, children: screens)),
-        NavigationBar(selectedIndex: selectedIndex, onDestinationSelected: (i) => setState(() => _index = i), destinations: destinations),
+        NavigationBar(selectedIndex: selectedIndex, onDestinationSelected: (i) => setState(() {
+          _index = i;
+          if (user.isAdmin) {
+            if (i == 0) _dashboardRevision++;
+            if (i == 3) _historyRevision++;
+            if (i == 4) _reportRevision++;
+          } else {
+            if (i == 1) _historyRevision++;
+            if (i == 2) _reportRevision++;
+          }
+        }), destinations: destinations),
       ]),
     );
   }

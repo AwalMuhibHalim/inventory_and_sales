@@ -5,6 +5,7 @@ import '../models/product.dart';
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
 import '../services/google_sheets_service.dart';
+import '../services/scheduled_sheet_sync.dart';
 
 class SyncProvider extends ChangeNotifier {
   final DBHelper _db = DBHelper.instance;
@@ -22,6 +23,9 @@ class SyncProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     _settings = await _db.getGoogleSheetsSettings();
+    if (_settings.isConfigured && _settings.autoSync) {
+      await scheduleDailySheetSyncs();
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -32,6 +36,9 @@ class SyncProvider extends ChangeNotifier {
       lastSyncAt: _settings.lastSyncAt,
       lastSyncStatus: _settings.lastSyncStatus,
     );
+    if (_settings.isConfigured && _settings.autoSync) {
+      await scheduleDailySheetSyncs();
+    }
     notifyListeners();
   }
 

@@ -190,6 +190,17 @@ class DBHelper {
     await db.insert('app_settings', {'setting_key': 'monthly_sales_target', 'setting_value': target.toStringAsFixed(0)}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<String?> getAppSetting(String key) async {
+    final db = await database;
+    final rows = await db.query('app_settings', columns: ['setting_value'], where: 'setting_key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['setting_value'] as String?;
+  }
+
+  Future<void> setAppSetting(String key, String value) async {
+    final db = await database;
+    await db.insert('app_settings', {'setting_key': key, 'setting_value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   // ---------------- GOOGLE SHEETS SETTINGS & SYNC ----------------
 
   static const _gsheetKeys = [

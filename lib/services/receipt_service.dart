@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../models/transaction.dart';
+import 'thermal_printer_service.dart';
 
 class ReceiptService {
   static String _money(double value) => 'Rp ${value.toStringAsFixed(0)}';
@@ -59,6 +60,9 @@ class ReceiptService {
     final bytes = await createPdf(transaction);
     await Printing.layoutPdf(name: _filename(transaction), onLayout: (_) async => bytes);
   }
+
+  static Future<void> printThermal(SaleTransaction transaction) =>
+      ThermalPrinterService.printTransaction(transaction);
 
   static Future<void> share(SaleTransaction transaction) async {
     final bytes = await createPdf(transaction);

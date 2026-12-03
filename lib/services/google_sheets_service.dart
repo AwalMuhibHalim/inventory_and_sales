@@ -71,6 +71,18 @@ class GoogleSheetsService {
     return 'Tersinkron: $prodCount produk, $txCount transaksi';
   }
 
+  Future<int> syncDailyTransactions(
+    GoogleSheetsSettings settings,
+    List<SaleTransaction> transactions,
+  ) async {
+    final res = await _postJson(settings, {
+      'action': 'sync_transactions',
+      'sheets': _sheetNamesPayload(settings),
+      'transactions': transactions.map(_transactionToPayload).toList(),
+    });
+    return (res['transactionsSynced'] as num?)?.toInt() ?? transactions.length;
+  }
+
   Future<List<Product>> fetchProducts(GoogleSheetsSettings settings) async {
     final res = await _postJson(settings, {
       'action': 'get_products',
@@ -276,6 +288,14 @@ function doPost(e) {
         upsertProducts(ss, productsName, prods);
         upsertTransactions(ss, txName, itemsName, txs);
         return jsonOut({ ok: true, productsSynced: prods.length, transactionsSynced: txs.length });
+
+      case 'sync_transactions':
+        if (!ss.getSheetByName(txName) || !ss.getSheetByName(itemsName)) {
+          throw new Error('Sheet transaksi/detail tidak ditemukan; sinkronisasi terjadwal tidak membuat sheet baru');
+        }
+        const dailyTxs = payload.transactions || [];
+        upsertTransactions(ss, txName, itemsName, dailyTxs);
+        return jsonOut({ ok: true, transactionsSynced: dailyTxs.length });
 
       case 'get_products':
         return jsonOut({ ok: true, products: readProducts(ss, productsName) });

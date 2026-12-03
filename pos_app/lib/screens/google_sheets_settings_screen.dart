@@ -251,7 +251,7 @@ class _GoogleSheetsSettingsScreenState
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Sinkronisasi Otomatis'),
                             subtitle: const Text(
-                              'Kirim otomatis setiap tambah/ubah/hapus produk & checkout',
+                              'Sinkronisasi saat data berubah dan kirim ulang transaksi hari ini pukul 13.00 serta 17.00',
                             ),
                             value: _autoSync,
                             onChanged: busy
@@ -386,7 +386,7 @@ class _GoogleSheetsSettingsScreenState
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Data transaksi tetap aman tersimpan di SQLite lokal meskipun perangkat offline, lalu dapat disinkronkan kapan saja.',
+                            'Data transaksi tersimpan di SQLite. Sinkronisasi terjadwal mengirim transaksi hari ini ke sheet transaksi yang sama pukul 13.00 dan 17.00. Android dapat menunda waktu eksekusi saat perangkat menghemat baterai atau offline.',
                             style: TextStyle(
                               fontSize: 13,
                               color: Colors.grey.shade700,
@@ -426,10 +426,10 @@ class _GoogleSheetsSettingsScreenState
                           const Text(
                             '1. Buat atau buka file Google Sheet.\n'
                             '2. Pilih menu Extensions > Apps Script.\n'
-                            '3. Hapus kode default lalu tempel kode konektor.\n'
+                            '3. Hapus kode default lalu tempel kode konektor terbaru dari aplikasi.\n'
                             '4. Klik Deploy > New deployment > pilih Web app.\n'
                             '5. Atur "Execute as: Me" dan "Who has access: Anyone".\n'
-                            '6. Salin URL Web App (/exec) ke kolom di atas.',
+                            '6. Salin URL Web App (/exec) ke kolom di atas. Jika sudah pernah deploy, buat versi baru melalui Deploy > Manage deployments > Edit > New version.',
                             style: TextStyle(height: 1.45),
                           ),
                           const SizedBox(height: 12),

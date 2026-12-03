@@ -6,6 +6,7 @@ import '../providers/sync_provider.dart';
 import '../services/db_helper.dart';
 import '../utils/formatters.dart';
 import 'google_sheets_settings_screen.dart';
+import 'thermal_printer_settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -27,11 +28,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _loadTodaySummary() async {
     final transactions = await DBHelper.instance.getTransactions();
     final now = DateTime.now();
-    final todays = transactions.where((t) =>
-        t.date.year == now.year &&
-        t.date.month == now.month &&
-        t.date.day == now.day);
+    final todays = transactions.where((t) {
+      final date = t.date.toLocal();
+      return date.year == now.year && date.month == now.month && date.day == now.day;
+    });
 
+    if (!mounted) return;
     setState(() {
       _todaySales = todays.fold(0.0, (sum, t) => sum + t.total);
       _todayTransactions = todays.length;
@@ -44,7 +46,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final sync = context.watch<SyncProvider>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard POS')),
+      appBar: AppBar(title: const Text('Ringkasan usaha')),
       body: RefreshIndicator(
         onRefresh: () async {
           await inventory.loadProducts();
@@ -53,6 +55,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text('Pantau penjualan, stok, dan transaksi hari ini.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -112,6 +118,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     builder: (_) => const GoogleSheetsSettingsScreen(),
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(backgroundColor: Theme.of(context).colorScheme.secondaryContainer, child: Icon(Icons.print_outlined, color: Theme.of(context).colorScheme.secondary)),
+                title: const Text('Printer struk termal', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text('Pasangkan printer Bluetooth 58 mm atau 80 mm'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen())),
               ),
             ),
             const SizedBox(height: 24),

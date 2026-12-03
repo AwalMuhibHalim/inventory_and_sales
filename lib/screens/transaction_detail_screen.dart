@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/transaction.dart';
 import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
+import '../services/thermal_printer_service.dart';
 
 class TransactionDetailScreen extends StatelessWidget {
   final SaleTransaction transaction;
@@ -15,6 +16,7 @@ class TransactionDetailScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Detail Transaksi'),
         actions: [
+          IconButton(tooltip: 'Cetak Bluetooth termal', icon: const Icon(Icons.bluetooth), onPressed: () => _run(context, ThermalPrinterService.printTransaction)),
           IconButton(tooltip: 'Cetak struk', icon: const Icon(Icons.print_outlined), onPressed: () => _run(context, ReceiptService.print)),
           IconButton(tooltip: 'Bagikan PDF', icon: const Icon(Icons.share_outlined), onPressed: () => _run(context, ReceiptService.share)),
         ],

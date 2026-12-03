@@ -5,6 +5,8 @@ import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
 import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
+import '../services/thermal_printer_service.dart';
+import 'thermal_printer_settings_screen.dart';
 
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
@@ -12,16 +14,18 @@ class CartScreen extends StatelessWidget {
   Future<void> _checkout(BuildContext context, double amountPaid) async {
     final cart = context.read<CartProvider>();
     final inventory = context.read<InventoryProvider>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
 
     try {
       final transaction = await cart.checkout(amountPaid: amountPaid);
       await inventory.loadProducts();
 
       if (!context.mounted) return;
-      Navigator.pop(context);
+      navigator.pop();
 
       showDialog(
-        context: context,
+        context: navigator.context,
         builder: (ctx) => AlertDialog(
           title: const Text('Transaksi Berhasil'),
           content: Text(
@@ -32,16 +36,37 @@ class CartScreen extends StatelessWidget {
           ),
           actions: [
             TextButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(navigator.context, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen()));
+              },
+              icon: const Icon(Icons.bluetooth),
+              label: const Text('Atur printer'),
+            ),
+            TextButton.icon(
               onPressed: () async {
                 Navigator.pop(ctx);
                 try {
                   await ReceiptService.print(transaction);
                 } catch (error) {
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Struk gagal dicetak: $error')));
+                  messenger.showSnackBar(SnackBar(content: Text('Struk gagal dicetak: $error')));
                 }
               },
               icon: const Icon(Icons.print_outlined),
               label: const Text('Cetak struk'),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                try {
+                  await ThermalPrinterService.printTransaction(transaction);
+                  messenger.showSnackBar(const SnackBar(content: Text('Struk dikirim ke printer termal')));
+                } catch (error) {
+                  messenger.showSnackBar(SnackBar(content: Text('Cetak termal gagal: $error')));
+                }
+              },
+              icon: const Icon(Icons.bluetooth_connected),
+              label: const Text('Cetak termal'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -52,7 +77,7 @@ class CartScreen extends StatelessWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Gagal checkout: $e')),
       );
     }

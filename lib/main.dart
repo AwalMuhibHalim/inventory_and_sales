@@ -6,8 +6,11 @@ import 'providers/auth_provider.dart';
 import 'providers/inventory_provider.dart';
 import 'providers/sync_provider.dart';
 import 'screens/login_screen.dart';
+import 'services/scheduled_sheet_sync.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeScheduledSheetSync();
   runApp(const POSApp());
 }
 
@@ -34,8 +37,31 @@ class POSApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
-          colorSchemeSeed: const Color(0xFF2E7D32),
-          appBarTheme: const AppBarTheme(centerTitle: true),
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF167A68)),
+          scaffoldBackgroundColor: const Color(0xFFF4F7F6),
+          appBarTheme: const AppBarTheme(
+            centerTitle: false,
+            backgroundColor: Color(0xFFF4F7F6),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            titleTextStyle: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: Color(0xFF17211F)),
+          ),
+          cardTheme: CardThemeData(
+            color: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFFE3EAE7))),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFFE3EAE7))),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF167A68), width: 1.5)),
+          ),
+          filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14))),
+          navigationBarTheme: NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: const Color(0xFFD9EEE8), elevation: 4),
         ),
         home: const AuthGate(),
       ),

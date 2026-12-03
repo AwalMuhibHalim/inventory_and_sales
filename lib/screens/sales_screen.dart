@@ -6,6 +6,7 @@ import '../providers/inventory_provider.dart';
 import '../utils/formatters.dart';
 import '../widgets/product_image_carousel.dart';
 import 'cart_screen.dart';
+import 'thermal_printer_settings_screen.dart';
 
 class SalesScreen extends StatefulWidget {
   const SalesScreen({super.key});
@@ -33,6 +34,11 @@ class _SalesScreenState extends State<SalesScreen> {
       appBar: AppBar(
         title: const Text('Penjualan'),
         actions: [
+          IconButton(
+            tooltip: 'Printer termal',
+            icon: const Icon(Icons.print_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen())),
+          ),
           Stack(
             alignment: Alignment.center,
             children: [
