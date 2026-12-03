@@ -15,17 +15,18 @@ class CartScreen extends StatelessWidget {
     final cart = context.read<CartProvider>();
     final inventory = context.read<InventoryProvider>();
     final navigator = Navigator.of(context);
+    final navigatorContext = navigator.context;
     final messenger = ScaffoldMessenger.of(context);
 
     try {
       final transaction = await cart.checkout(amountPaid: amountPaid);
       await inventory.loadProducts();
 
-      if (!context.mounted) return;
+      if (!navigatorContext.mounted) return;
       navigator.pop();
 
       showDialog(
-        context: navigator.context,
+        context: navigatorContext,
         builder: (ctx) => AlertDialog(
           title: const Text('Transaksi Berhasil'),
           content: Text(
@@ -38,7 +39,7 @@ class CartScreen extends StatelessWidget {
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(ctx);
-                Navigator.push(navigator.context, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen()));
+                Navigator.push(navigatorContext, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen()));
               },
               icon: const Icon(Icons.bluetooth),
               label: const Text('Atur printer'),

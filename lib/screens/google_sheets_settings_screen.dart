@@ -177,13 +177,13 @@ class _GoogleSheetsSettingsScreenState
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Kode Google Apps Script'),
-        content: SizedBox(
+        content: const SizedBox(
           width: double.maxFinite,
           height: 360,
-          child: SingleChildScrollView(
+          child: const SingleChildScrollView(
             child: SelectableText(
               GoogleSheetsService.appsScriptTemplate,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              style: TextStyle(fontFamily: 'monospace', fontSize: 12),
             ),
           ),
         ),
@@ -277,12 +277,13 @@ class _GoogleSheetsSettingsScreenState
                                 return 'URL Web App wajib diisi jika diaktifkan';
                               }
                               final uri = Uri.tryParse(val);
-                              if (uri == null ||
-                                  !uri.hasScheme ||
-                                  uri.host.isEmpty ||
-                                  (uri.scheme != 'https' &&
-                                      uri.scheme != 'http')) {
-                                return 'Masukkan URL valid (diawali https://)';
+                              if (uri == null || uri.scheme != 'https' || uri.host != 'script.google.com') {
+                                return 'Gunakan URL deployment Apps Script, bukan link Google Sheet';
+                              }
+                              final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
+                              final endsWithExec = parts.isNotEmpty && parts.last == 'exec';
+                              if (!endsWithExec) {
+                                return 'Gunakan URL deployment yang berakhir /exec, bukan /dev';
                               }
                               return null;
                             },
@@ -294,7 +295,7 @@ class _GoogleSheetsSettingsScreenState
                             obscureText: _obscureToken,
                             decoration: InputDecoration(
                               labelText: 'Token Rahasia (Opsional)',
-                              hintText: 'Samakan dengan SECRET_TOKEN di Apps Script',
+                              hintText: 'Harus sama persis dengan SECRET_TOKEN di Code.gs',
                               border: const OutlineInputBorder(),
                               prefixIcon: const Icon(Icons.key_outlined),
                               suffixIcon: IconButton(
@@ -426,7 +427,7 @@ class _GoogleSheetsSettingsScreenState
                           const Text(
                             '1. Buat atau buka file Google Sheet.\n'
                             '2. Pilih menu Extensions > Apps Script.\n'
-                            '3. Hapus kode default lalu tempel kode konektor terbaru dari aplikasi.\n'
+                            '3. Tempel kode konektor terbaru. Jika memakai token, isi SECRET_TOKEN dengan nilai yang sama persis.\n'
                             '4. Klik Deploy > New deployment > pilih Web app.\n'
                             '5. Atur "Execute as: Me" dan "Who has access: Anyone".\n'
                             '6. Salin URL Web App (/exec) ke kolom di atas. Jika sudah pernah deploy, buat versi baru melalui Deploy > Manage deployments > Edit > New version.',

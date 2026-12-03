@@ -100,15 +100,15 @@ class ThermalPrinterService {
     bytes.addAll([
       ...generator.text(rule),
       ...generator.row([
-        const PosColumn(text: 'TOTAL', width: 5, styles: PosStyles(bold: true)),
+        PosColumn(text: 'TOTAL', width: 5, styles: const PosStyles(bold: true)),
         PosColumn(text: formatCurrency(transaction.total), width: 7, styles: const PosStyles(align: PosAlign.right, bold: true)),
       ]),
       ...generator.row([
-        const PosColumn(text: 'Tunai', width: 5),
+        PosColumn(text: 'Tunai', width: 5),
         PosColumn(text: formatCurrency(transaction.amountPaid), width: 7, styles: const PosStyles(align: PosAlign.right)),
       ]),
       ...generator.row([
-        const PosColumn(text: 'Kembalian', width: 5),
+        PosColumn(text: 'Kembalian', width: 5),
         PosColumn(text: formatCurrency(transaction.changeDue), width: 7, styles: const PosStyles(align: PosAlign.right)),
       ]),
       ...generator.text('Terima kasih', styles: const PosStyles(align: PosAlign.center), linesAfter: 2),

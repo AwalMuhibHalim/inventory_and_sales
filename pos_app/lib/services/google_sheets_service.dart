@@ -197,6 +197,13 @@ class GoogleSheetsService {
 
       final rawBody = await response.transform(utf8.decoder).join().timeout(_timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == HttpStatus.unauthorized ||
+            response.statusCode == HttpStatus.forbidden) {
+          throw Exception('Web App menolak akses. Set deployment menjadi "Execute as: Me" dan akses "Anyone", lalu deploy versi baru.');
+        }
+        if (response.statusCode == HttpStatus.notFound) {
+          throw Exception('Deployment tidak ditemukan. Salin ulang URL /exec dari Deploy > Manage deployments.');
+        }
         throw Exception('HTTP ${response.statusCode}: ${_shortPreview(rawBody)}');
       }
 
@@ -204,8 +211,24 @@ class GoogleSheetsService {
       try {
         decoded = jsonDecode(rawBody);
       } catch (_) {
+        final bodyLower = rawBody.toLowerCase();
+        if (bodyLower.contains('accounts.google.com') ||
+            bodyLower.contains('sign in') ||
+            bodyLower.contains('signin')) {
+          throw Exception(
+            'Google meminta login. Ubah deployment Web App menjadi "Execute as: Me" dan akses "Anyone", lalu deploy versi baru.',
+          );
+        }
+        if (bodyLower.contains('script function not found')) {
+          throw Exception('Deployment Apps Script memakai kode lama atau tidak berisi doPost. Tempel kode terbaru lalu deploy versi baru.');
+        }
+        if (bodyLower.contains('requested document does not exist')) {
+          throw Exception(
+            'URL deployment tidak ditemukan. Salin kembali URL Web App yang berakhir /exec dari Deploy > Manage deployments.',
+          );
+        }
         throw Exception(
-          'Respon bukan JSON valid. Pastikan Web App Google Apps Script di-deploy dengan akses "Anyone" (Siapa saja).',
+          'Server tidak mengembalikan JSON (HTTP ${response.statusCode}). Pastikan URL adalah Web App /exec dan deployment aktif.',
         );
       }
 
@@ -213,11 +236,23 @@ class GoogleSheetsService {
         throw Exception('Format respon Google Sheet tidak dikenali');
       }
       if (decoded['ok'] != true) {
-        throw Exception((decoded['error'] ?? 'Permintaan ditolak oleh Google Apps Script').toString());
+        final error = (decoded['error'] ?? 'Permintaan ditolak oleh Google Apps Script').toString();
+        final lowerError = error.toLowerCase();
+        if (lowerError.contains('token')) {
+          throw Exception('Token tidak cocok. Samakan isi Token Rahasia aplikasi dengan SECRET_TOKEN di Code.gs, lalu deploy versi terbaru.');
+        }
+        if (lowerError.contains('aksi tidak dikenal')) {
+          throw Exception('Apps Script yang ter-deploy masih versi lama. Tempel kode terbaru dari aplikasi dan deploy versi baru.');
+        }
+        throw Exception(error);
       }
       return decoded;
     } on SocketException catch (e) {
       throw Exception('Tidak dapat terhubung ke internet (${e.message})');
+    } on HandshakeException {
+      throw Exception('Koneksi HTTPS ke Google gagal. Periksa tanggal perangkat dan jaringan internet.');
+    } on HttpException catch (e) {
+      throw Exception('Koneksi ke Web App gagal: ${e.message}');
     } on TimeoutException {
       throw Exception('Koneksi ke Google Sheet timeout. Periksa jaringan Anda.');
     } finally {
@@ -231,8 +266,17 @@ class GoogleSheetsService {
       throw Exception('URL Web App Google Apps Script belum diisi');
     }
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
-      throw Exception('URL Web App tidak valid (harus diawali https://)');
+    if (uri == null || uri.scheme != 'https' || uri.host.toLowerCase() != 'script.google.com') {
+      throw Exception('Masukkan URL deployment Apps Script, bukan link Google Sheet. URL harus diawali https://script.google.com/ dan berakhir /exec.');
+    }
+    final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    final isStandardDeployment = parts.length == 4 &&
+        parts[0] == 'macros' && parts[1] == 's' && parts[2].isNotEmpty && parts[3] == 'exec';
+    final isWorkspaceDeployment = parts.length == 6 &&
+        parts[0] == 'a' && parts[1] == 'macros' && parts[2].isNotEmpty &&
+        parts[3] == 's' && parts[4].isNotEmpty && parts[5] == 'exec';
+    if (!isStandardDeployment && !isWorkspaceDeployment) {
+      throw Exception('URL harus memakai deployment Web App aktif yang berakhir /exec. URL /dev hanya untuk pengujian dari akun editor.');
     }
     return uri;
   }
@@ -246,6 +290,11 @@ class GoogleSheetsService {
 // Tempel kode ini di Google Sheet: Extensions > Apps Script > Code.gs
 // Opsional: isi SECRET_TOKEN jika ingin menyamakan dengan Token di pengaturan aplikasi.
 const SECRET_TOKEN = '';
+
+// Cek endpoint ini di browser. Respons JSON menandakan URL deployment hidup.
+function doGet() {
+  return jsonOut({ ok: true, service: 'POS Google Sheets' });
+}
 
 function doPost(e) {
   try {
