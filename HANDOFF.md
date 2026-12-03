@@ -71,13 +71,15 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
   * `org.gradle.jvmargs` diubah dari `-Xmx8G -XX:MaxMetaspaceSize=4G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` menjadi `-Xmx4G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` agar aman untuk memori runner CI.
   * Flag lain tetap: `android.useAndroidX=true`, `android.newDsl=false`, `android.builtInKotlin=false`.
 * **`android/build.gradle.kts`**:
-  * Menambahkan konfigurasi `subprojects` untuk plugin `com.android.library` (`LibraryAndroidComponentsExtension.finalizeDsl`) agar library plugin dengan `compileSdk < 37` otomatis dinaikkan ke `compileSdk = 37`, mengikuti kebutuhan `permission_handler_android` 14.x.
+  * Menambahkan konfigurasi `subprojects` untuk plugin `com.android.library` (`LibraryAndroidComponentsExtension.finalizeDsl`) agar library plugin dengan `compileSdk < 36` otomatis dinaikkan ke `compileSdk = 36` sesuai kebutuhan plugin Android terkait.
 * **`android/settings.gradle.kts`**:
   * `dev.flutter.flutter-plugin-loader` `1.0.0`
   * `com.android.application` dinaikkan dari `9.0.1` ke `9.1.1` (memenuhi syarat minimum Flutter `3.50.1`)
   * `org.jetbrains.kotlin.android` `2.3.20`
 * **`android/app/build.gradle.kts` (kondisi saat ini)**:
-  * `applicationId = "com.example.inventory_and_sales"`, `compileSdk = 37` (dibutuhkan `permission_handler_android` 14.x), `JavaVersion.VERSION_17`, `jvmTarget = JvmTarget.JVM_17`, dan `buildTypes.release` menggunakan `signingConfigs.getByName("debug")`.
+  * `applicationId = "com.example.inventory_and_sales"`, `compileSdk = flutter.compileSdkVersion`, `JavaVersion.VERSION_17`, `jvmTarget = JvmTarget.JVM_17`, dan `buildTypes.release` menggunakan `signingConfigs.getByName("debug")`.
+* **Dependensi izin Android**:
+  * `permission_handler` dipin ke `12.0.3` di kedua `pubspec.yaml`. Versi `13.x` menarik Android plugin yang membutuhkan API 37; SDK runner belum menyediakan `platforms;android-37`, jadi versi 12.x mempertahankan kompatibilitas dengan compile SDK 36 yang tersedia.
 
 ### Analyzer
 * **`analysis_options.yaml`**:
@@ -92,11 +94,10 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
     2. `actions/setup-java@v5` (`temurin`, `java-version: '17'`)
     3. `subosito/flutter-action@v2` (`channel: stable`, `cache: true`)
     4. `yes | flutter doctor --android-licenses || true`
-    5. Locate `sdkmanager` under `$ANDROID_HOME/cmdline-tools` (or `$ANDROID_SDK_ROOT/cmdline-tools`) and install `platforms;android-37`.
-    6. `flutter pub get`
-    7. `flutter analyze --no-fatal-infos --no-fatal-warnings`
-    8. `flutter build apk --release --verbose`
-    9. `actions/upload-artifact@v4` (`name: pos-app-release-apk`, `path: build/app/outputs/flutter-apk/app-release.apk`)
+    5. `flutter pub get`
+    6. `flutter analyze --no-fatal-infos --no-fatal-warnings`
+    7. `flutter build apk --release --verbose`
+    8. `actions/upload-artifact@v4` (`name: pos-app-release-apk`, `path: build/app/outputs/flutter-apk/app-release.apk`)
 
 ---
 
@@ -110,7 +111,7 @@ Remote GitHub: `https://github.com/AwalMuhibHalim/inventory_and_sales.git` (bran
 | `cfdd253` | `fix analyzer config for flutter` | `Analyze code` lolos; gagal di `Build APK (Release)` karena Gradle `9.1.0 < 9.3.1` |
 | `889ab67` | `Upgrade Gradle wrapper to 9.3.1 for Flutter 3.50.1` | `Analyze code` lolos; gagal di `Build APK (Release)` (run `47160816621`) |
 | `0b48ff3` | `Tune Gradle JVM memory and CI workflow for release APK` | Run `47163054369`: `Accept Android SDK licenses`, `Install dependencies`, dan `Analyze code` **sukses**; gagal di `Build APK (Release)` karena AGP `9.0.1` < minimum Flutter `3.50.1` (`9.1.1`) |
-| *(pending commit)* | Upgrade `com.android.application` di `android/settings.gradle.kts` dari `9.0.1` ke `9.1.1` & naikkan `compileSdk` subproject library ke `36` di `android/build.gradle.kts` | Menunggu `git push` untuk memicu build ulang |
+| *(perbaikan berikutnya, belum di-push)* | Pin `permission_handler` ke `12.0.3`, pulihkan `compileSdk` aplikasi ke Flutter default (36) dan hapus step instalasi API 37 yang tidak tersedia di runner | Push perubahan lalu jalankan ulang workflow |
 
 > **Catatan Lingkungan Lokal:** Pada mesin Windows ini tidak terpasang `flutter`/`dart` CLI di `PATH` dan daemon Docker Desktop tidak berjalan, sehingga verifikasi lokal belum dilakukan.
 
