@@ -71,13 +71,13 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
   * `org.gradle.jvmargs` diubah dari `-Xmx8G -XX:MaxMetaspaceSize=4G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` menjadi `-Xmx4G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError` agar aman untuk memori runner CI.
   * Flag lain tetap: `android.useAndroidX=true`, `android.newDsl=false`, `android.builtInKotlin=false`.
 * **`android/build.gradle.kts`**:
-  * Menambahkan konfigurasi `subprojects` untuk plugin `com.android.library` (`LibraryAndroidComponentsExtension.finalizeDsl`) agar library plugin dengan `compileSdk < 36` (seperti `file_picker` 8.3.7 yang memakai `android-34`) otomatis dinaikkan ke `compileSdk = 36` sesuai kebutuhan `flutter_plugin_android_lifecycle`.
+  * Menambahkan konfigurasi `subprojects` untuk plugin `com.android.library` (`LibraryAndroidComponentsExtension.finalizeDsl`) agar library plugin dengan `compileSdk < 37` otomatis dinaikkan ke `compileSdk = 37`, mengikuti kebutuhan `permission_handler_android` 14.x.
 * **`android/settings.gradle.kts`**:
   * `dev.flutter.flutter-plugin-loader` `1.0.0`
   * `com.android.application` dinaikkan dari `9.0.1` ke `9.1.1` (memenuhi syarat minimum Flutter `3.50.1`)
   * `org.jetbrains.kotlin.android` `2.3.20`
 * **`android/app/build.gradle.kts` (kondisi saat ini)**:
-  * `applicationId = "com.example.inventory_and_sales"`, `compileSdk = flutter.compileSdkVersion`, `JavaVersion.VERSION_17`, `jvmTarget = JvmTarget.JVM_17`, dan `buildTypes.release` menggunakan `signingConfigs.getByName("debug")`.
+  * `applicationId = "com.example.inventory_and_sales"`, `compileSdk = 37` (dibutuhkan `permission_handler_android` 14.x), `JavaVersion.VERSION_17`, `jvmTarget = JvmTarget.JVM_17`, dan `buildTypes.release` menggunakan `signingConfigs.getByName("debug")`.
 
 ### Analyzer
 * **`analysis_options.yaml`**:
@@ -92,10 +92,11 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
     2. `actions/setup-java@v5` (`temurin`, `java-version: '17'`)
     3. `subosito/flutter-action@v2` (`channel: stable`, `cache: true`)
     4. `yes | flutter doctor --android-licenses || true`
-    5. `flutter pub get`
-    6. `flutter analyze --no-fatal-infos --no-fatal-warnings`
-    7. `flutter build apk --release --verbose`
-    8. `actions/upload-artifact@v4` (`name: pos-app-release-apk`, `path: build/app/outputs/flutter-apk/app-release.apk`)
+    5. `sdkmanager "platforms;android-37"`
+    6. `flutter pub get`
+    7. `flutter analyze --no-fatal-infos --no-fatal-warnings`
+    8. `flutter build apk --release --verbose`
+    9. `actions/upload-artifact@v4` (`name: pos-app-release-apk`, `path: build/app/outputs/flutter-apk/app-release.apk`)
 
 ---
 

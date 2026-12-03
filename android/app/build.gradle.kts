@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.example.inventory_and_sales"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x requires the app to compile against API 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

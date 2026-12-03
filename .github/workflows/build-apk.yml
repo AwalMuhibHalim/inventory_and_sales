@@ -31,6 +31,9 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | flutter doctor --android-licenses || true
 
+      - name: Install Android API 37 platform
+        run: sdkmanager "platforms;android-37"
+
       - name: Install dependencies
         run: flutter pub get
 
