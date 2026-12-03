@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/auth_provider.dart';
+import 'home_screen.dart';
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    if (!auth.isReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (auth.user != null) return const HomeScreen();
+    return LoginScreen(isSetup: auth.needsSetup);
+  }
+}
+
+class LoginScreen extends StatefulWidget {
+  final bool isSetup;
+  const LoginScreen({super.key, required this.isSetup});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      final auth = context.read<AuthProvider>();
+      if (widget.isSetup) {
+        await auth.createFirstAdmin(_username.text, _password.text);
+      } else {
+        await auth.login(_username.text, _password.text);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.point_of_sale, size: 54),
+                      const SizedBox(height: 12),
+                      Text(widget.isSetup ? 'Buat akun admin' : 'Masuk ke POS', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+                      if (widget.isSetup) ...[
+                        const SizedBox(height: 8),
+                        const Text('Akun admin pertama akan mengelola akun kasir.', textAlign: TextAlign.center),
+                      ],
+                      const SizedBox(height: 20),
+                      TextField(controller: _username, autofocus: true, textInputAction: TextInputAction.next, decoration: const InputDecoration(labelText: 'Nama pengguna', border: OutlineInputBorder())),
+                      const SizedBox(height: 12),
+                      TextField(controller: _password, obscureText: true, onSubmitted: (_) => _submit(), decoration: const InputDecoration(labelText: 'Kata sandi (minimal 6 karakter)', border: OutlineInputBorder())),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      ],
+                      const SizedBox(height: 18),
+                      FilledButton(onPressed: _busy ? null : _submit, child: _busy ? const CircularProgressIndicator() : Text(widget.isSetup ? 'Buat akun admin' : 'Masuk')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}

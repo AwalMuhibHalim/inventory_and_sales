@@ -1,0 +1,67 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+
+import '../models/transaction.dart';
+
+class ReceiptService {
+  static String _money(double value) => 'Rp ${value.toStringAsFixed(0)}';
+
+  static Future<Uint8List> createPdf(SaleTransaction transaction) async {
+    final pdf = pw.Document();
+    final height = max(300.0, 190.0 + transaction.items.length * 34.0);
+    pdf.addPage(pw.Page(
+      pageFormat: PdfPageFormat(226.77, height, marginAll: 12),
+      build: (context) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Text('STRUK PENJUALAN', textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          pw.Text('No: ${transaction.id}', style: const pw.TextStyle(fontSize: 7)),
+          pw.Text('Tanggal: ${transaction.date.toLocal()}', style: const pw.TextStyle(fontSize: 7)),
+          pw.Divider(),
+          ...transaction.items.map((item) => pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 6),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text(item.productName, style: const pw.TextStyle(fontSize: 9)),
+                  pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                    pw.Text('${item.qty} x ${_money(item.price)}', style: const pw.TextStyle(fontSize: 8)),
+                    pw.Text(_money(item.subtotal), style: const pw.TextStyle(fontSize: 8)),
+                  ]),
+                ]),
+              )),
+          pw.Divider(),
+          _line('TOTAL', _money(transaction.total), bold: true),
+          _line('Tunai', _money(transaction.amountPaid)),
+          _line('Kembali', _money(transaction.changeDue)),
+          pw.SizedBox(height: 12),
+          pw.Text('Terima kasih', textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
+        ],
+      ),
+    ));
+    return pdf.save();
+  }
+
+  static pw.Widget _line(String label, String value, {bool bold = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2),
+        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Text(label, style: pw.TextStyle(fontSize: 9, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+          pw.Text(value, style: pw.TextStyle(fontSize: 9, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+        ]),
+      );
+
+  static String _filename(SaleTransaction transaction) => 'struk-${transaction.id}.pdf';
+
+  static Future<void> print(SaleTransaction transaction) async {
+    final bytes = await createPdf(transaction);
+    await Printing.layoutPdf(name: _filename(transaction), onLayout: (_) async => bytes);
+  }
+
+  static Future<void> share(SaleTransaction transaction) async {
+    final bytes = await createPdf(transaction);
+    await Printing.sharePdf(bytes: bytes, filename: _filename(transaction));
+  }
+}

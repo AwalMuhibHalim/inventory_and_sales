@@ -1,0 +1,94 @@
+import 'package:flutter/material.dart';
+
+import '../models/transaction.dart';
+import '../utils/formatters.dart';
+import '../services/receipt_service.dart';
+
+class TransactionDetailScreen extends StatelessWidget {
+  final SaleTransaction transaction;
+
+  const TransactionDetailScreen({super.key, required this.transaction});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Detail Transaksi'),
+        actions: [
+          IconButton(tooltip: 'Cetak struk', icon: const Icon(Icons.print_outlined), onPressed: () => _run(context, ReceiptService.print)),
+          IconButton(tooltip: 'Bagikan PDF', icon: const Icon(Icons.share_outlined), onPressed: () => _run(context, ReceiptService.share)),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            formatDate(transaction.date),
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+          const Divider(height: 24),
+          ...transaction.items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text(item.productName),
+                  ),
+                  Expanded(
+                    flex: 1,
+                    child: Text(
+                      'x${item.qty}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      formatCurrency(item.subtotal),
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Divider(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              Text(
+                formatCurrency(transaction.total),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _paymentLine('Dibayar', transaction.amountPaid),
+          _paymentLine('Kembalian', transaction.changeDue),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentLine(String label, double amount) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label), Text(formatCurrency(amount))]),
+      );
+
+  Future<void> _run(BuildContext context, Future<void> Function(SaleTransaction) action) async {
+    try {
+      await action(transaction);
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Struk gagal diproses: $error')));
+    }
+  }
+}
