@@ -9,7 +9,12 @@ import 'cart_screen.dart';
 import 'thermal_printer_settings_screen.dart';
 
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key});
+  const SalesScreen({
+    super.key,
+    this.onTransactionCompleted,
+  });
+
+  final VoidCallback? onTransactionCompleted;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
@@ -17,6 +22,16 @@ class SalesScreen extends StatefulWidget {
 
 class _SalesScreenState extends State<SalesScreen> {
   String _query = '';
+
+  Future<void> _openCart() async {
+    final completed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CartScreen()),
+    );
+    if (completed == true && mounted) {
+      widget.onTransactionCompleted?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,12 +59,7 @@ class _SalesScreenState extends State<SalesScreen> {
             children: [
               IconButton(
                 icon: const Icon(Icons.shopping_cart),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const CartScreen()),
-                  );
-                },
+                onPressed: _openCart,
               ),
               if (cart.itemCount > 0)
                 Positioned(
@@ -160,12 +170,7 @@ class _SalesScreenState extends State<SalesScreen> {
       floatingActionButton: cart.isEmpty
           ? null
           : FloatingActionButton.extended(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CartScreen()),
-                );
-              },
+              onPressed: _openCart,
               icon: const Icon(Icons.shopping_cart_checkout),
               label: Text('Bayar (${formatCurrency(cart.total)})'),
             ),

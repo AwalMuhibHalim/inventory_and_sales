@@ -32,7 +32,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat transaksi')),
+      appBar: AppBar(
+        title: const Text('Riwayat transaksi'),
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang riwayat',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: FutureBuilder<List<SaleTransaction>>(
         future: _future,
         builder: (context, snapshot) {

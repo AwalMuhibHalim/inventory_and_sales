@@ -28,7 +28,7 @@ class CartScreen extends StatelessWidget {
       }
 
       if (!navigatorContext.mounted) return;
-      navigator.pop();
+      navigator.pop(true);
 
       showDialog(
         context: navigatorContext,

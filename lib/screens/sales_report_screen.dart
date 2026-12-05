@@ -35,6 +35,12 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     if (mounted) setState(() => _monthlyTarget = target);
   }
 
+  Future<void> _refreshTransactions() async {
+    final next = DBHelper.instance.getTransactions();
+    setState(() => _transactions = next);
+    await next;
+  }
+
   Future<void> _editTarget() async {
     final controller = TextEditingController(text: _monthlyTarget.toStringAsFixed(0));
     final value = await showDialog<double>(
@@ -113,7 +119,16 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Laporan Penjualan')),
+        appBar: AppBar(
+          title: const Text('Laporan Penjualan'),
+          actions: [
+            IconButton(
+              tooltip: 'Muat ulang laporan',
+              onPressed: _refreshTransactions,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
         body: FutureBuilder<List<SaleTransaction>>(
           future: _transactions,
           builder: (context, snapshot) {

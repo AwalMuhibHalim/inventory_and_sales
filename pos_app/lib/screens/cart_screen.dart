@@ -20,20 +20,39 @@ class CartScreen extends StatelessWidget {
 
     try {
       final transaction = await cart.checkout(amountPaid: amountPaid);
-      await inventory.loadProducts();
+      Object? inventoryRefreshError;
+      try {
+        await inventory.loadProducts();
+      } catch (error) {
+        inventoryRefreshError = error;
+      }
 
       if (!navigatorContext.mounted) return;
-      navigator.pop();
+      navigator.pop(true);
 
       showDialog(
         context: navigatorContext,
         builder: (ctx) => AlertDialog(
           title: const Text('Transaksi Berhasil'),
-          content: Text(
-            'Total: ${formatCurrency(transaction.total)}\n'
-            'Jumlah item: ${transaction.items.length}\n'
-            '\nDibayar: ${formatCurrency(transaction.amountPaid)}'
-            '\nKembalian: ${formatCurrency(transaction.changeDue)}',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Total: ${formatCurrency(transaction.total)}\n'
+                'Jumlah item: ${transaction.items.length}\n'
+                '\nDibayar: ${formatCurrency(transaction.amountPaid)}'
+                '\nKembalian: ${formatCurrency(transaction.changeDue)}',
+              ),
+              if (inventoryRefreshError != null) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Transaksi berhasil, tetapi stok di tampilan belum diperbarui. '
+                  'Buka kembali halaman inventory untuk memuat ulang.',
+                  style: TextStyle(color: Colors.deepOrange),
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton.icon(

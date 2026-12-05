@@ -25,6 +25,15 @@ class _HomeScreenState extends State<HomeScreen> {
   int _reportRevision = 0;
   int _dashboardRevision = 0;
 
+  void _onTransactionCompleted() {
+    if (!mounted) return;
+    setState(() {
+      _historyRevision++;
+      _reportRevision++;
+      _dashboardRevision++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user!;
@@ -32,13 +41,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final screens = user.isAdmin
         ? [
             DashboardScreen(key: ValueKey('dashboard-$_dashboardRevision')),
-            const InventoryScreen(), const SalesScreen(),
+            const InventoryScreen(),
+            SalesScreen(onTransactionCompleted: _onTransactionCompleted),
             HistoryScreen(key: ValueKey('history-$_historyRevision')),
             SalesReportScreen(key: ValueKey('report-$_reportRevision')),
             const UserManagementScreen(),
           ]
         : [
-            const SalesScreen(),
+            SalesScreen(onTransactionCompleted: _onTransactionCompleted),
             HistoryScreen(key: ValueKey('history-$_historyRevision')),
             SalesReportScreen(key: ValueKey('report-$_reportRevision')),
           ];
