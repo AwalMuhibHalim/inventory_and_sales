@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
+import '../services/sales_report_pdf_service.dart';
 import '../utils/formatters.dart';
 
 enum SalesPeriod { last7Days, last30Days, thisMonth, thisYear, custom }
@@ -17,17 +18,27 @@ class SalesReportScreen extends StatefulWidget {
 }
 
 class _SalesReportScreenState extends State<SalesReportScreen> {
+  final TextEditingController _transactionSearchController =
+      TextEditingController();
   late Future<List<SaleTransaction>> _transactions;
   SalesPeriod _period = SalesPeriod.last7Days;
   DateTime? _customStart;
   DateTime? _customEnd;
+  String _transactionQuery = '';
   double _monthlyTarget = 10000000;
+  bool _isExporting = false;
 
   @override
   void initState() {
     super.initState();
     _transactions = DBHelper.instance.getTransactions();
     _loadTarget();
+  }
+
+  @override
+  void dispose() {
+    _transactionSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadTarget() async {
@@ -39,6 +50,64 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     final next = DBHelper.instance.getTransactions();
     setState(() => _transactions = next);
     await next;
+  }
+
+  List<SaleTransaction> _filterTransactions(
+    List<SaleTransaction> transactions,
+    DateTime start,
+    DateTime end,
+    {String? queryOverride}
+  ) {
+    final firstDay = DateUtils.dateOnly(start);
+    final lastDay = DateUtils.dateOnly(end);
+    final query = (queryOverride ?? _transactionQuery).trim().toLowerCase();
+    return transactions.where((transaction) {
+      final date = DateUtils.dateOnly(transaction.date);
+      if (date.isBefore(firstDay) || date.isAfter(lastDay)) return false;
+      if (query.isEmpty) return true;
+      return transaction.id.toLowerCase().contains(query) ||
+          transaction.items.any(
+            (item) => item.productName.toLowerCase().contains(query),
+          );
+    }).toList();
+  }
+
+  Future<void> _exportReport() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final start = _start;
+      final end = _end;
+      final query = _transactionQuery;
+      final dayCount = DateUtils.dateOnly(end)
+              .difference(DateUtils.dateOnly(start))
+              .inDays +
+          1;
+      final periodLabel = _periodLabel;
+      final target = _targetForPeriod(dayCount);
+      final allTransactions = await _transactions;
+      await SalesReportPdfService.export(
+        start: start,
+        end: end,
+        periodLabel: periodLabel,
+        searchQuery: query,
+        transactions: _filterTransactions(
+          allTransactions,
+          start,
+          end,
+          queryOverride: query,
+        ),
+        target: target,
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengekspor laporan PDF: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<void> _editTarget() async {
@@ -153,6 +222,17 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
               onPressed: _refreshTransactions,
               icon: const Icon(Icons.refresh),
             ),
+            IconButton(
+              tooltip: 'Ekspor laporan PDF',
+              onPressed: _isExporting ? null : _exportReport,
+              icon: _isExporting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf_outlined),
+            ),
           ],
         ),
         body: FutureBuilder<List<SaleTransaction>>(
@@ -165,22 +245,13 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                   child: Text('Gagal memuat laporan: ${snapshot.error}'));
             final all = snapshot.data ?? [];
             final start = _start;
-            final end = _end
-                .add(const Duration(days: 1))
-                .subtract(const Duration(microseconds: 1));
-            final selected = all
-                .where((transaction) =>
-                    !transaction.date.isBefore(start) &&
-                    !transaction.date.isAfter(end))
-                .toList();
+            final end = _end;
+            final selected = _filterTransactions(all, start, end);
             final previousStart = start
                 .subtract(Duration(days: end.difference(start).inDays + 1));
             final previousEnd = start.subtract(const Duration(microseconds: 1));
-            final previous = all
-                .where((transaction) =>
-                    !transaction.date.isBefore(previousStart) &&
-                    !transaction.date.isAfter(previousEnd))
-                .toList();
+            final previous =
+                _filterTransactions(all, previousStart, previousEnd);
             final revenue = selected.fold<double>(0, (sum, t) => sum + t.total);
             final priorRevenue =
                 previous.fold<double>(0, (sum, t) => sum + t.total);
@@ -188,9 +259,11 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                 0,
                 (sum, t) =>
                     sum + t.items.fold<int>(0, (qty, item) => qty + item.qty));
-            final dayCount = end.difference(start).inDays + 1;
+            final dayCount =
+                DateUtils.dateOnly(end).difference(DateUtils.dateOnly(start)).inDays +
+                    1;
             final target = _targetForPeriod(dayCount);
-            final ratio = revenue / target;
+            final ratio = target <= 0 ? 0.0 : revenue / target;
             final buckets = _makeBuckets(selected, start, dayCount);
             final topProducts = _topProducts(selected);
 
@@ -239,6 +312,28 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                 const SizedBox(height: 8),
                 Text('${formatDate(start)} — ${formatDate(_end)}',
                     style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _transactionSearchController,
+                  onChanged: (value) =>
+                      setState(() => _transactionQuery = value),
+                  decoration: InputDecoration(
+                    labelText: 'Filter transaksi pada laporan',
+                    hintText: 'Cari ID transaksi atau nama produk',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _transactionQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hapus filter',
+                            onPressed: () {
+                              _transactionSearchController.clear();
+                              setState(() => _transactionQuery = '');
+                            },
+                            icon: const Icon(Icons.clear),
+                          ),
+                    isDense: true,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Row(children: [
                   Expanded(
@@ -306,6 +401,65 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                     revenue: revenue,
                     priorRevenue: priorRevenue,
                     topProducts: topProducts),
+                const SizedBox(height: 16),
+                Text(
+                  'Transaksi pada laporan (${selected.length})',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                if (selected.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                          'Tidak ada transaksi yang cocok dengan filter ini.'),
+                    ),
+                  )
+                else
+                  ...selected.map(
+                    (transaction) => Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ExpansionTile(
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                formatDate(transaction.date),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formatCurrency(transaction.total),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          'ID: ${transaction.id} • ${transaction.items.length} jenis produk',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        children: transaction.items
+                            .map(
+                              (item) => ListTile(
+                                dense: true,
+                                title: Text(item.productName),
+                                subtitle: Text(
+                                  '${item.qty} x ${formatCurrency(item.price)}',
+                                ),
+                                trailing: Text(formatCurrency(item.subtotal)),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ),
               ],
             );
           },

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/cart_provider.dart';
@@ -10,6 +11,7 @@ import 'services/scheduled_sheet_sync.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID');
   await initializeScheduledSheetSync();
   runApp(const POSApp());
 }

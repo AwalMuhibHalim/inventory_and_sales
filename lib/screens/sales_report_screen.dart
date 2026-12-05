@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
+import '../services/sales_report_pdf_service.dart';
 import '../utils/formatters.dart';
 
 enum SalesPeriod { last7Days, last30Days, thisMonth, thisYear, custom }
@@ -17,17 +18,27 @@ class SalesReportScreen extends StatefulWidget {
 }
 
 class _SalesReportScreenState extends State<SalesReportScreen> {
+  final TextEditingController _transactionSearchController =
+      TextEditingController();
   late Future<List<SaleTransaction>> _transactions;
   SalesPeriod _period = SalesPeriod.last7Days;
   DateTime? _customStart;
   DateTime? _customEnd;
+  String _transactionQuery = '';
   double _monthlyTarget = 10000000;
+  bool _isExporting = false;
 
   @override
   void initState() {
     super.initState();
     _transactions = DBHelper.instance.getTransactions();
     _loadTarget();
+  }
+
+  @override
+  void dispose() {
+    _transactionSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadTarget() async {
@@ -41,23 +52,89 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
     await next;
   }
 
+  List<SaleTransaction> _filterTransactions(
+      List<SaleTransaction> transactions, DateTime start, DateTime end,
+      {String? queryOverride}) {
+    final firstDay = DateUtils.dateOnly(start);
+    final lastDay = DateUtils.dateOnly(end);
+    final query = (queryOverride ?? _transactionQuery).trim().toLowerCase();
+    return transactions.where((transaction) {
+      final date = DateUtils.dateOnly(transaction.date);
+      if (date.isBefore(firstDay) || date.isAfter(lastDay)) return false;
+      if (query.isEmpty) return true;
+      return transaction.id.toLowerCase().contains(query) ||
+          transaction.items.any(
+            (item) => item.productName.toLowerCase().contains(query),
+          );
+    }).toList();
+  }
+
+  Future<void> _exportReport() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final start = _start;
+      final end = _end;
+      final query = _transactionQuery;
+      final dayCount =
+          DateUtils.dateOnly(end).difference(DateUtils.dateOnly(start)).inDays +
+              1;
+      final periodLabel = _periodLabel;
+      final target = _targetForPeriod(dayCount);
+      final allTransactions = await _transactions;
+      await SalesReportPdfService.export(
+        start: start,
+        end: end,
+        periodLabel: periodLabel,
+        searchQuery: query,
+        transactions: _filterTransactions(
+          allTransactions,
+          start,
+          end,
+          queryOverride: query,
+        ),
+        target: target,
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengekspor laporan PDF: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   Future<void> _editTarget() async {
-    final controller = TextEditingController(text: _monthlyTarget.toStringAsFixed(0));
+    final controller =
+        TextEditingController(text: _monthlyTarget.toStringAsFixed(0));
     final value = await showDialog<double>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Target penjualan bulanan'),
-        content: TextField(controller: controller, autofocus: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Target (Rp)', prefixText: 'Rp ')),
+        content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+                labelText: 'Target (Rp)', prefixText: 'Rp ')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-          FilledButton(onPressed: () {
-            final parsed = double.tryParse(controller.text.replaceAll('.', '').replaceAll(',', '.'));
-            if (parsed == null || !parsed.isFinite || parsed <= 0) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Target harus lebih besar dari nol.')));
-              return;
-            }
-            Navigator.pop(context, parsed);
-          }, child: const Text('Simpan')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () {
+                final parsed = double.tryParse(
+                    controller.text.replaceAll('.', '').replaceAll(',', '.'));
+                if (parsed == null || !parsed.isFinite || parsed <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Target harus lebih besar dari nol.')));
+                  return;
+                }
+                Navigator.pop(context, parsed);
+              },
+              child: const Text('Simpan')),
         ],
       ),
     );
@@ -90,29 +167,43 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
   DateTime get _start {
     final today = DateUtils.dateOnly(DateTime.now());
     switch (_period) {
-      case SalesPeriod.last7Days: return today.subtract(const Duration(days: 6));
-      case SalesPeriod.last30Days: return today.subtract(const Duration(days: 29));
-      case SalesPeriod.thisMonth: return DateTime(today.year, today.month);
-      case SalesPeriod.thisYear: return DateTime(today.year);
-      case SalesPeriod.custom: return _customStart ?? today.subtract(const Duration(days: 6));
+      case SalesPeriod.last7Days:
+        return today.subtract(const Duration(days: 6));
+      case SalesPeriod.last30Days:
+        return today.subtract(const Duration(days: 29));
+      case SalesPeriod.thisMonth:
+        return DateTime(today.year, today.month);
+      case SalesPeriod.thisYear:
+        return DateTime(today.year);
+      case SalesPeriod.custom:
+        return _customStart ?? today.subtract(const Duration(days: 6));
     }
   }
 
-  DateTime get _end => _period == SalesPeriod.custom ? (_customEnd ?? DateUtils.dateOnly(DateTime.now())) : DateUtils.dateOnly(DateTime.now());
+  DateTime get _end => _period == SalesPeriod.custom
+      ? (_customEnd ?? DateUtils.dateOnly(DateTime.now()))
+      : DateUtils.dateOnly(DateTime.now());
 
   String get _periodLabel {
     switch (_period) {
-      case SalesPeriod.last7Days: return '7 hari terakhir';
-      case SalesPeriod.last30Days: return '30 hari terakhir';
-      case SalesPeriod.thisMonth: return 'Bulan ini';
-      case SalesPeriod.thisYear: return 'Tahun ini';
-      case SalesPeriod.custom: return 'Pilih tanggal';
+      case SalesPeriod.last7Days:
+        return '7 hari terakhir';
+      case SalesPeriod.last30Days:
+        return '30 hari terakhir';
+      case SalesPeriod.thisMonth:
+        return 'Bulan ini';
+      case SalesPeriod.thisYear:
+        return 'Tahun ini';
+      case SalesPeriod.custom:
+        return 'Pilih tanggal';
     }
   }
 
   double _targetForPeriod(int dayCount) {
     if (_period == SalesPeriod.thisMonth) {
-      return _monthlyTarget * DateTime.now().day / DateTime(DateTime.now().year, DateTime.now().month + 1, 0).day;
+      return _monthlyTarget *
+          DateTime.now().day /
+          DateTime(DateTime.now().year, DateTime.now().month + 1, 0).day;
     }
     return _monthlyTarget * dayCount / 30;
   }
@@ -127,26 +218,49 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
               onPressed: _refreshTransactions,
               icon: const Icon(Icons.refresh),
             ),
+            IconButton(
+              tooltip: 'Ekspor laporan PDF',
+              onPressed: _isExporting ? null : _exportReport,
+              icon: _isExporting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.picture_as_pdf_outlined),
+            ),
           ],
         ),
         body: FutureBuilder<List<SaleTransaction>>(
           future: _transactions,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-            if (snapshot.hasError) return Center(child: Text('Gagal memuat laporan: ${snapshot.error}'));
+            if (snapshot.connectionState == ConnectionState.waiting)
+              return const Center(child: CircularProgressIndicator());
+            if (snapshot.hasError)
+              return Center(
+                  child: Text('Gagal memuat laporan: ${snapshot.error}'));
             final all = snapshot.data ?? [];
             final start = _start;
-            final end = _end.add(const Duration(days: 1)).subtract(const Duration(microseconds: 1));
-            final selected = all.where((transaction) => !transaction.date.isBefore(start) && !transaction.date.isAfter(end)).toList();
-            final previousStart = start.subtract(Duration(days: end.difference(start).inDays + 1));
+            final end = _end;
+            final selected = _filterTransactions(all, start, end);
+            final previousStart = start
+                .subtract(Duration(days: end.difference(start).inDays + 1));
             final previousEnd = start.subtract(const Duration(microseconds: 1));
-            final previous = all.where((transaction) => !transaction.date.isBefore(previousStart) && !transaction.date.isAfter(previousEnd)).toList();
+            final previous =
+                _filterTransactions(all, previousStart, previousEnd);
             final revenue = selected.fold<double>(0, (sum, t) => sum + t.total);
-            final priorRevenue = previous.fold<double>(0, (sum, t) => sum + t.total);
-            final units = selected.fold<int>(0, (sum, t) => sum + t.items.fold<int>(0, (qty, item) => qty + item.qty));
-            final dayCount = end.difference(start).inDays + 1;
+            final priorRevenue =
+                previous.fold<double>(0, (sum, t) => sum + t.total);
+            final units = selected.fold<int>(
+                0,
+                (sum, t) =>
+                    sum + t.items.fold<int>(0, (qty, item) => qty + item.qty));
+            final dayCount = DateUtils.dateOnly(end)
+                    .difference(DateUtils.dateOnly(start))
+                    .inDays +
+                1;
             final target = _targetForPeriod(dayCount);
-            final ratio = revenue / target;
+            final ratio = target <= 0 ? 0.0 : revenue / target;
             final buckets = _makeBuckets(selected, start, dayCount);
             final topProducts = _topProducts(selected);
 
@@ -154,15 +268,29 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 Row(children: [
-                  Expanded(child: DropdownButtonFormField<SalesPeriod>(
+                  Expanded(
+                      child: DropdownButtonFormField<SalesPeriod>(
                     initialValue: _period,
-                    decoration: const InputDecoration(labelText: 'Periode', border: OutlineInputBorder(), isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Periode',
+                        border: OutlineInputBorder(),
+                        isDense: true),
                     items: const [
-                      DropdownMenuItem(value: SalesPeriod.last7Days, child: Text('7 hari terakhir')),
-                      DropdownMenuItem(value: SalesPeriod.last30Days, child: Text('30 hari terakhir')),
-                      DropdownMenuItem(value: SalesPeriod.thisMonth, child: Text('Bulan ini')),
-                      DropdownMenuItem(value: SalesPeriod.thisYear, child: Text('Tahun ini')),
-                      DropdownMenuItem(value: SalesPeriod.custom, child: Text('Rentang tanggal…')),
+                      DropdownMenuItem(
+                          value: SalesPeriod.last7Days,
+                          child: Text('7 hari terakhir')),
+                      DropdownMenuItem(
+                          value: SalesPeriod.last30Days,
+                          child: Text('30 hari terakhir')),
+                      DropdownMenuItem(
+                          value: SalesPeriod.thisMonth,
+                          child: Text('Bulan ini')),
+                      DropdownMenuItem(
+                          value: SalesPeriod.thisYear,
+                          child: Text('Tahun ini')),
+                      DropdownMenuItem(
+                          value: SalesPeriod.custom,
+                          child: Text('Rentang tanggal…')),
                     ],
                     onChanged: (value) {
                       if (value == SalesPeriod.custom) {
@@ -173,53 +301,180 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                     },
                   )),
                   const SizedBox(width: 10),
-                  IconButton.filledTonal(onPressed: _editTarget, tooltip: 'Atur target bulanan', icon: const Icon(Icons.flag_outlined)),
+                  IconButton.filledTonal(
+                      onPressed: _editTarget,
+                      tooltip: 'Atur target bulanan',
+                      icon: const Icon(Icons.flag_outlined)),
                 ]),
                 const SizedBox(height: 8),
-                Text('${formatDate(start)} — ${formatDate(_end)}', style: Theme.of(context).textTheme.bodySmall),
+                Text('${formatDate(start)} — ${formatDate(_end)}',
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _transactionSearchController,
+                  onChanged: (value) =>
+                      setState(() => _transactionQuery = value),
+                  decoration: InputDecoration(
+                    labelText: 'Filter transaksi pada laporan',
+                    hintText: 'Cari ID transaksi atau nama produk',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _transactionQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hapus filter',
+                            onPressed: () {
+                              _transactionSearchController.clear();
+                              setState(() => _transactionQuery = '');
+                            },
+                            icon: const Icon(Icons.clear),
+                          ),
+                    isDense: true,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Row(children: [
-                  Expanded(child: _MetricCard(label: 'Penjualan', value: formatCurrency(revenue), icon: Icons.payments_outlined)),
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Penjualan',
+                          value: formatCurrency(revenue),
+                          icon: Icons.payments_outlined)),
                   const SizedBox(width: 8),
-                  Expanded(child: _MetricCard(label: 'Transaksi', value: '${selected.length}', icon: Icons.receipt_long_outlined)),
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Transaksi',
+                          value: '${selected.length}',
+                          icon: Icons.receipt_long_outlined)),
                   const SizedBox(width: 8),
-                  Expanded(child: _MetricCard(label: 'Unit terjual', value: '$units', icon: Icons.shopping_bag_outlined)),
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Unit terjual',
+                          value: '$units',
+                          icon: Icons.shopping_bag_outlined)),
                 ]),
                 const SizedBox(height: 16),
-                Card(child: Padding(
+                Card(
+                    child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Tren penjualan • $_periodLabel', style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 16),
-                    SizedBox(height: 220, child: _SalesBarChart(buckets: buckets)),
-                  ]),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Tren penjualan • $_periodLabel',
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                            height: 220,
+                            child: _SalesBarChart(buckets: buckets)),
+                      ]),
                 )),
                 const SizedBox(height: 12),
-                Card(child: Padding(
+                Card(
+                    child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [Expanded(child: Text('Pencapaian target', style: Theme.of(context).textTheme.titleMedium)), Text('${(ratio * 100).toStringAsFixed(0)}%')]),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(value: ratio.clamp(0.0, 1.0).toDouble(), minHeight: 9),
-                    const SizedBox(height: 8),
-                    Text('${formatCurrency(revenue)} dari target periode ${formatCurrency(target)}'),
-                    Text('Target bulanan: ${formatCurrency(_monthlyTarget)}', style: Theme.of(context).textTheme.bodySmall),
-                  ]),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text('Pencapaian target',
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium)),
+                          Text('${(ratio * 100).toStringAsFixed(0)}%')
+                        ]),
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(
+                            value: ratio.clamp(0.0, 1.0).toDouble(),
+                            minHeight: 9),
+                        const SizedBox(height: 8),
+                        Text(
+                            '${formatCurrency(revenue)} dari target periode ${formatCurrency(target)}'),
+                        Text(
+                            'Target bulanan: ${formatCurrency(_monthlyTarget)}',
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ]),
                 )),
                 const SizedBox(height: 12),
-                _StrategyCard(ratio: ratio, revenue: revenue, priorRevenue: priorRevenue, topProducts: topProducts),
+                _StrategyCard(
+                    ratio: ratio,
+                    revenue: revenue,
+                    priorRevenue: priorRevenue,
+                    topProducts: topProducts),
+                const SizedBox(height: 16),
+                Text(
+                  'Transaksi pada laporan (${selected.length})',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                if (selected.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                          'Tidak ada transaksi yang cocok dengan filter ini.'),
+                    ),
+                  )
+                else
+                  ...selected.map(
+                    (transaction) => Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ExpansionTile(
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                formatDate(transaction.date),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formatCurrency(transaction.total),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          'ID: ${transaction.id} • ${transaction.items.length} jenis produk',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        children: transaction.items
+                            .map(
+                              (item) => ListTile(
+                                dense: true,
+                                title: Text(item.productName),
+                                subtitle: Text(
+                                  '${item.qty} x ${formatCurrency(item.price)}',
+                                ),
+                                trailing: Text(formatCurrency(item.subtotal)),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
         ),
       );
 
-  List<_SalesBucket> _makeBuckets(List<SaleTransaction> transactions, DateTime start, int dayCount) {
-    final bucketCount = _period == SalesPeriod.thisYear ? DateTime.now().month : dayCount <= 31 ? dayCount : 12;
+  List<_SalesBucket> _makeBuckets(
+      List<SaleTransaction> transactions, DateTime start, int dayCount) {
+    final bucketCount = _period == SalesPeriod.thisYear
+        ? DateTime.now().month
+        : dayCount <= 31
+            ? dayCount
+            : 12;
     final sums = List<double>.filled(bucketCount, 0);
     final labels = List<String>.generate(bucketCount, (index) {
       if (_period == SalesPeriod.thisYear) return _monthLabel(index + 1);
-      final bucketStart = start.add(Duration(days: (index * dayCount / bucketCount).floor()));
+      final bucketStart =
+          start.add(Duration(days: (index * dayCount / bucketCount).floor()));
       return '${bucketStart.day}/${bucketStart.month}';
     });
     for (final transaction in transactions) {
@@ -227,23 +482,44 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
       if (day < 0 || day >= dayCount) continue;
       final index = _period == SalesPeriod.thisYear
           ? transaction.date.month - 1
-          : math.min(bucketCount - 1, (day * bucketCount / dayCount).floor()).toInt();
+          : math
+              .min(bucketCount - 1, (day * bucketCount / dayCount).floor())
+              .toInt();
       sums[index] += transaction.total;
     }
-    return List.generate(bucketCount, (index) => _SalesBucket(labels[index], sums[index]));
+    return List.generate(
+        bucketCount, (index) => _SalesBucket(labels[index], sums[index]));
   }
 
-  String _monthLabel(int month) => const ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][month - 1];
+  String _monthLabel(int month) => const [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'Mei',
+        'Jun',
+        'Jul',
+        'Agu',
+        'Sep',
+        'Okt',
+        'Nov',
+        'Des'
+      ][month - 1];
 
   List<String> _topProducts(List<SaleTransaction> transactions) {
     final counts = <String, int>{};
     for (final transaction in transactions) {
       for (final item in transaction.items) {
-        counts.update(item.productName, (value) => value + item.qty, ifAbsent: () => item.qty);
+        counts.update(item.productName, (value) => value + item.qty,
+            ifAbsent: () => item.qty);
       }
     }
-    final sorted = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    return sorted.take(3).map((entry) => '${entry.key} (${entry.value} unit)').toList();
+    final sorted = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return sorted
+        .take(3)
+        .map((entry) => '${entry.key} (${entry.value} unit)')
+        .toList();
   }
 }
 
@@ -257,15 +533,20 @@ class _MetricCard extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
-  const _MetricCard({required this.label, required this.value, required this.icon});
+  const _MetricCard(
+      {required this.label, required this.value, required this.icon});
 
   @override
-  Widget build(BuildContext context) => Card(child: Padding(
+  Widget build(BuildContext context) => Card(
+          child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, color: Theme.of(context).colorScheme.primary),
           const SizedBox(height: 8),
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold)),
           Text(label, style: Theme.of(context).textTheme.bodySmall),
         ]),
       ));
@@ -277,28 +558,59 @@ class _SalesBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxValue = buckets.fold<double>(0, (value, bucket) => math.max(value, bucket.value).toDouble());
+    final maxValue = buckets.fold<double>(
+        0, (value, bucket) => math.max(value, bucket.value).toDouble());
     final maxY = maxValue == 0 ? 100.0 : maxValue * 1.2;
     final labelEvery = (buckets.length / 6).ceil().clamp(1, buckets.length);
     return BarChart(BarChartData(
       maxY: maxY,
-      barGroups: List.generate(buckets.length, (index) => BarChartGroupData(x: index, barRods: [BarChartRodData(toY: buckets[index].value, color: Theme.of(context).colorScheme.primary, width: buckets.length > 20 ? 5 : 12, borderRadius: BorderRadius.circular(3))])),
+      barGroups: List.generate(
+          buckets.length,
+          (index) => BarChartGroupData(x: index, barRods: [
+                BarChartRodData(
+                    toY: buckets[index].value,
+                    color: Theme.of(context).colorScheme.primary,
+                    width: buckets.length > 20 ? 5 : 12,
+                    borderRadius: BorderRadius.circular(3))
+              ])),
       gridData: const FlGridData(show: true, drawVerticalLine: false),
       borderData: FlBorderData(show: false),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 48, getTitlesWidget: (value, meta) => SideTitleWidget(meta: meta, child: Text(_compactCurrency(value), style: const TextStyle(fontSize: 9))))),
-        bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 30, getTitlesWidget: (value, meta) {
-          final index = value.toInt();
-          if (index < 0 || index >= buckets.length || (index % labelEvery != 0 && index != buckets.length - 1)) return const SizedBox.shrink();
-          return SideTitleWidget(meta: meta, child: Text(buckets[index].label, style: const TextStyle(fontSize: 9)));
-        })),
+        rightTitles:
+            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 48,
+                getTitlesWidget: (value, meta) => SideTitleWidget(
+                    meta: meta,
+                    child: Text(_compactCurrency(value),
+                        style: const TextStyle(fontSize: 9))))),
+        bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 30,
+                getTitlesWidget: (value, meta) {
+                  final index = value.toInt();
+                  if (index < 0 ||
+                      index >= buckets.length ||
+                      (index % labelEvery != 0 && index != buckets.length - 1))
+                    return const SizedBox.shrink();
+                  return SideTitleWidget(
+                      meta: meta,
+                      child: Text(buckets[index].label,
+                          style: const TextStyle(fontSize: 9)));
+                })),
       ),
     ));
   }
 
-  static String _compactCurrency(double value) => value >= 1000000 ? 'Rp${(value / 1000000).toStringAsFixed(0)}jt' : value >= 1000 ? 'Rp${(value / 1000).toStringAsFixed(0)}rb' : value.toStringAsFixed(0);
+  static String _compactCurrency(double value) => value >= 1000000
+      ? 'Rp${(value / 1000000).toStringAsFixed(0)}jt'
+      : value >= 1000
+          ? 'Rp${(value / 1000).toStringAsFixed(0)}rb'
+          : value.toStringAsFixed(0);
 }
 
 class _StrategyCard extends StatelessWidget {
@@ -306,7 +618,11 @@ class _StrategyCard extends StatelessWidget {
   final double revenue;
   final double priorRevenue;
   final List<String> topProducts;
-  const _StrategyCard({required this.ratio, required this.revenue, required this.priorRevenue, required this.topProducts});
+  const _StrategyCard(
+      {required this.ratio,
+      required this.revenue,
+      required this.priorRevenue,
+      required this.topProducts});
 
   @override
   Widget build(BuildContext context) {
@@ -314,31 +630,56 @@ class _StrategyCard extends StatelessWidget {
     final List<String> actions;
     if (revenue == 0) {
       heading = 'Belum ada penjualan pada periode ini';
-      actions = ['Pastikan produk dan harga sudah tercatat dengan benar.', 'Tampilkan produk unggulan di area yang mudah terlihat dan mulai catat setiap transaksi.'];
+      actions = [
+        'Pastikan produk dan harga sudah tercatat dengan benar.',
+        'Tampilkan produk unggulan di area yang mudah terlihat dan mulai catat setiap transaksi.'
+      ];
     } else if (ratio >= 1) {
       heading = 'Target tercapai — jaga momentum';
-      actions = ['Pastikan stok produk terlaris tetap tersedia dan tawarkan produk pelengkap.', 'Pertahankan promosi yang efektif; evaluasi margin sebelum memperluas diskon.'];
+      actions = [
+        'Pastikan stok produk terlaris tetap tersedia dan tawarkan produk pelengkap.',
+        'Pertahankan promosi yang efektif; evaluasi margin sebelum memperluas diskon.'
+      ];
     } else if (ratio >= 0.75) {
       heading = 'Mendekati target';
-      actions = ['Fokuskan penawaran pada produk terlaris untuk menutup selisih target.', 'Coba paket bundel produk pelengkap dan tawarkan saat checkout.'];
+      actions = [
+        'Fokuskan penawaran pada produk terlaris untuk menutup selisih target.',
+        'Coba paket bundel produk pelengkap dan tawarkan saat checkout.'
+      ];
     } else if (ratio >= 0.4) {
       heading = 'Penjualan perlu didorong';
-      actions = ['Periksa produk yang sering habis dan pindahkan stok ke produk dengan permintaan tertinggi.', 'Promosikan produk terlaris dengan bundel bernilai tambah, bukan diskon menyeluruh.'];
+      actions = [
+        'Periksa produk yang sering habis dan pindahkan stok ke produk dengan permintaan tertinggi.',
+        'Promosikan produk terlaris dengan bundel bernilai tambah, bukan diskon menyeluruh.'
+      ];
     } else {
       heading = 'Pencapaian masih jauh dari target';
-      actions = ['Tinjau harga, ketersediaan stok, dan visibilitas produk yang paling lambat terjual.', 'Jalankan promosi singkat pada produk berstok cukup lalu pantau hasilnya setiap minggu.'];
+      actions = [
+        'Tinjau harga, ketersediaan stok, dan visibilitas produk yang paling lambat terjual.',
+        'Jalankan promosi singkat pada produk berstok cukup lalu pantau hasilnya setiap minggu.'
+      ];
     }
-    if (priorRevenue > 0 && revenue < priorRevenue * 0.9) actions.add('Penjualan turun dibanding periode sebelumnya; cek perubahan stok dan ulangi promosi yang sebelumnya menghasilkan transaksi.');
-    if (topProducts.isNotEmpty) actions.add('Produk terlaris periode ini: ${topProducts.join(', ')}. Prioritaskan ketersediaan stok dan rekomendasikan produk pelengkap.');
+    if (priorRevenue > 0 && revenue < priorRevenue * 0.9)
+      actions.add(
+          'Penjualan turun dibanding periode sebelumnya; cek perubahan stok dan ulangi promosi yang sebelumnya menghasilkan transaksi.');
+    if (topProducts.isNotEmpty)
+      actions.add(
+          'Produk terlaris periode ini: ${topProducts.join(', ')}. Prioritaskan ketersediaan stok dan rekomendasikan produk pelengkap.');
 
-    return Card(child: Padding(
+    return Card(
+        child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Strategi peningkatan penjualan', style: Theme.of(context).textTheme.titleMedium),
+        Text('Strategi peningkatan penjualan',
+            style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Text(heading, style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        ...actions.map((action) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('•  '), Expanded(child: Text(action))]))),
+        ...actions.map((action) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [const Text('•  '), Expanded(child: Text(action))]))),
       ]),
     ));
   }

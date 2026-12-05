@@ -6,11 +6,11 @@ Dokumen ini merangkum seluruh perubahan struktur kode, konfigurasi Android/Gradl
 
 ## 1. Gambaran Struktur Direktori & Catatan Duplikasi
 
-* **Root proyek (`d:\FLUTTER\inventory_and_sales`)**: Berisi `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `android/`, `lib/`, `Dockerfile`, `STEP.MD`, `.github/workflows/build-apk.yml`, serta subdirektori `pos_app/`.
+* **Root proyek (`d:\project\inventory_and_sales`)**: Berisi `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, `android/`, `lib/`, `Dockerfile`, `STEP.MD`, `.github/workflows/build-apk.yml`, serta subdirektori `pos_app/`.
 * **Duplikasi kode sumber (`lib/` vs `pos_app/lib/`)**:
   * Build Android dan GitHub Actions memakai `pubspec.yaml` dan `lib/` di **root proyek**.
   * Subdirektori `pos_app/` berisi salinan (`pos_app/lib/`, `pos_app/pubspec.yaml`, `pos_app/README.md`).
-  * Seluruh penambahan fitur konektor Google Sheet telah ditulis identik ke **`lib/` dan `pos_app/lib/`** agar tetap sinkron.
+  * Perubahan fitur utama, termasuk konektor Google Sheets dan laporan PDF, ditulis pada **`lib/` dan `pos_app/lib/`** agar tetap sinkron.
   * `analysis_options.yaml` mengecualikan `pos_app/**` agar `flutter analyze` di root tidak melaporkan temuan ganda.
 
 ---
@@ -57,6 +57,20 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
 
 4. **`screens/home_screen.dart` & `screens/dashboard_screen.dart`**
    * Menambahkan tombol ikon cloud di header `HomeScreen` (khusus `user.isAdmin`) dan kartu status penyimpanan di `DashboardScreen` untuk membuka `GoogleSheetsSettingsScreen`.
+
+### Laporan Penjualan, Filter, dan Ekspor PDF
+
+Perubahan laporan terbaru sudah diterapkan pada kedua pohon sumber (`lib/` dan `pos_app/lib/`):
+
+* `screens/sales_report_screen.dart` menyediakan rentang **7 hari**, **30 hari**, **bulan ini**, **tahun ini**, dan **rentang tanggal khusus**.
+* Filter teks mencari ID transaksi atau nama produk. Filter periode dan teks yang sama diterapkan pada metrik, grafik, daftar transaksi, serta ekspor.
+* Daftar transaksi laporan dapat dibuka untuk melihat item, kuantitas, harga satuan, dan subtotal.
+* Tombol **Ekspor laporan PDF** menghasilkan PDF berisi periode/filter aktif, total penjualan, jumlah transaksi, unit terjual, target/pencapaiannya, dan rincian transaksi. `Printing.sharePdf` membuka lembar berbagi Android agar PDF dapat disimpan atau dibagikan.
+* `services/sales_report_pdf_service.dart` membangun PDF. Dependency `pdf` dan `printing` sudah ada di kedua `pubspec.yaml`, jadi perubahan ini tidak memerlukan dependency baru.
+* `main.dart` menginisialisasi data tanggal `id_ID` sebelum `runApp`; format tanggal yang dipakai laporan bergantung pada inisialisasi ini.
+* `home_screen.dart` me-refresh laporan dan riwayat setelah checkout berhasil; riwayat juga memiliki pencarian serta tombol refresh.
+
+**Status verifikasi:** pemeriksaan diagnostik Dart untuk layar laporan dan service PDF pada kedua pohon sumber tidak menemukan error. APK dan ekspor PDF belum diuji pada Android. Runtime yang tersedia saat pemeriksaan sebelumnya adalah browser dan berhenti karena konfigurasi `sqflite` tidak tersedia di web; jangan menganggap hasil web tersebut sebagai verifikasi Android.
 
 ---
 
@@ -128,3 +142,7 @@ Remote GitHub: `https://github.com/AwalMuhibHalim/inventory_and_sales.git` (bran
 3. **Setelah APK berhasil ter-build**:
    * Pastikan file `HANDOFF.md` ikut di-commit atau dihapus bila sudah tidak diperlukan.
    * Ingatkan user menguji konektor Google Sheet di aplikasi menggunakan kode Apps Script yang tersedia di `GoogleSheetsSettingsScreen`.
+4. **Lanjutkan verifikasi laporan di Android**:
+   * Jalankan aplikasi dari root proyek (`D:\project\inventory_and_sales`) karena itulah pohon sumber yang dipakai build Android.
+   * Uji periode bawaan dan rentang khusus, pencarian berdasarkan ID/nama produk, serta pastikan metrik dan daftar transaksi berubah konsisten.
+   * Uji tombol ekspor pada perangkat/emulator Android dan pastikan PDF memuat data sesuai filter aktif serta dapat disimpan/dibagikan.
