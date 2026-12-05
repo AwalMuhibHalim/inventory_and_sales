@@ -77,6 +77,17 @@ class _GoogleSheetsSettingsScreenState
         autoSync: _autoSync,
       );
 
+  String? _validateSheetName(String? value) {
+    final name = value?.trim() ?? '';
+    if (name.length > 100) {
+      return 'Nama sheet maksimal 100 karakter';
+    }
+    if (RegExp(r'[:\\/?*\[\]]').hasMatch(name)) {
+      return r'Nama sheet tidak boleh berisi : \ / ? * [ ]';
+    }
+    return null;
+  }
+
   Future<void> _runAction(Future<String> Function() action) async {
     setState(() => _busy = true);
     try {
@@ -102,7 +113,37 @@ class _GoogleSheetsSettingsScreenState
     if (!_formKey.currentState!.validate()) return false;
     final sync = context.read<SyncProvider>();
     final draft = _draftSettings();
-    await sync.saveSettings(draft);
+    if (draft.enabled) {
+      final sheetNames = [
+        draft.productsSheetName,
+        draft.transactionsSheetName,
+        draft.itemsSheetName,
+      ].map((name) => name.toLowerCase()).toSet();
+      if (sheetNames.length != 3) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content:
+                Text('Nama sheet produk, transaksi, dan detail harus berbeda'),
+          ),
+        );
+        return false;
+      }
+    }
+    try {
+      await sync.saveSettings(draft);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pengaturan gagal disimpan atau sinkronisasi otomatis gagal dijadwalkan: $error',
+            ),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+      return false;
+    }
     if (showFeedback && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pengaturan Google Sheet disimpan')),
@@ -156,7 +197,11 @@ class _GoogleSheetsSettingsScreenState
     await _runAction(() async {
       final count = await context.read<SyncProvider>().pullProductsFromSheet();
       if (mounted) {
-        await context.read<InventoryProvider>().loadProducts();
+        try {
+          await context.read<InventoryProvider>().loadProducts();
+        } catch (error) {
+          return 'Impor $count produk berhasil, tetapi tampilan inventory gagal diperbarui: $error';
+        }
       }
       return 'Berhasil mengimpor/memperbarui $count produk dari Google Sheet';
     });
@@ -168,7 +213,8 @@ class _GoogleSheetsSettingsScreenState
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Kode Google Apps Script disalin ke clipboard')),
+      const SnackBar(
+          content: Text('Kode Google Apps Script disalin ke clipboard')),
     );
   }
 
@@ -180,7 +226,7 @@ class _GoogleSheetsSettingsScreenState
         content: const SizedBox(
           width: double.maxFinite,
           height: 360,
-          child: const SingleChildScrollView(
+          child: SingleChildScrollView(
             child: SelectableText(
               GoogleSheetsService.appsScriptTemplate,
               style: TextStyle(fontFamily: 'monospace', fontSize: 12),
@@ -276,14 +322,12 @@ class _GoogleSheetsSettingsScreenState
                               if (val.isEmpty) {
                                 return 'URL Web App wajib diisi jika diaktifkan';
                               }
-                              final uri = Uri.tryParse(val);
-                              if (uri == null || uri.scheme != 'https' || uri.host != 'script.google.com') {
-                                return 'Gunakan URL deployment Apps Script, bukan link Google Sheet';
-                              }
-                              final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
-                              final endsWithExec = parts.isNotEmpty && parts.last == 'exec';
-                              if (!endsWithExec) {
-                                return 'Gunakan URL deployment yang berakhir /exec, bukan /dev';
+                              try {
+                                GoogleSheetsService.validateWebhookUrl(val);
+                              } on Exception catch (error) {
+                                return error
+                                    .toString()
+                                    .replaceFirst('Exception: ', '');
                               }
                               return null;
                             },
@@ -295,7 +339,8 @@ class _GoogleSheetsSettingsScreenState
                             obscureText: _obscureToken,
                             decoration: InputDecoration(
                               labelText: 'Token Rahasia (Opsional)',
-                              hintText: 'Harus sama persis dengan SECRET_TOKEN di Code.gs',
+                              hintText:
+                                  'Harus sama persis dengan SECRET_TOKEN di Code.gs',
                               border: const OutlineInputBorder(),
                               prefixIcon: const Icon(Icons.key_outlined),
                               suffixIcon: IconButton(
@@ -323,6 +368,7 @@ class _GoogleSheetsSettingsScreenState
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
+                                validator: _validateSheetName,
                               ),
                               const SizedBox(height: 10),
                               TextFormField(
@@ -333,6 +379,7 @@ class _GoogleSheetsSettingsScreenState
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
+                                validator: _validateSheetName,
                               ),
                               const SizedBox(height: 10),
                               TextFormField(
@@ -343,6 +390,7 @@ class _GoogleSheetsSettingsScreenState
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
+                                validator: _validateSheetName,
                               ),
                               const SizedBox(height: 8),
                             ],
@@ -397,7 +445,8 @@ class _GoogleSheetsSettingsScreenState
                           FilledButton.tonalIcon(
                             onPressed: busy ? null : _syncAll,
                             icon: const Icon(Icons.cloud_upload_outlined),
-                            label: const Text('Kirim Semua Data ke Google Sheet'),
+                            label:
+                                const Text('Kirim Semua Data ke Google Sheet'),
                           ),
                           const SizedBox(height: 8),
                           OutlinedButton.icon(
@@ -430,7 +479,8 @@ class _GoogleSheetsSettingsScreenState
                             '3. Tempel kode konektor terbaru. Jika memakai token, isi SECRET_TOKEN dengan nilai yang sama persis.\n'
                             '4. Klik Deploy > New deployment > pilih Web app.\n'
                             '5. Atur "Execute as: Me" dan "Who has access: Anyone".\n'
-                            '6. Salin URL Web App (/exec) ke kolom di atas. Jika sudah pernah deploy, buat versi baru melalui Deploy > Manage deployments > Edit > New version.',
+                            '6. Salin URL Web App (/exec) ke kolom di atas. Jika sudah pernah deploy, buat versi baru melalui Deploy > Manage deployments > Edit > New version.\n'
+                            '7. Uji Koneksi membuat sheet yang belum ada dan memeriksa header. Jangan ubah nama kolom pada baris pertama.',
                             style: TextStyle(height: 1.45),
                           ),
                           const SizedBox(height: 12),

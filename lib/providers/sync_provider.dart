@@ -22,12 +22,28 @@ class SyncProvider extends ChangeNotifier {
   Future<void> loadSettings() async {
     _isLoading = true;
     notifyListeners();
-    _settings = await _db.getGoogleSheetsSettings();
-    if (_settings.isConfigured && _settings.autoSync) {
-      await scheduleDailySheetSyncs();
+    try {
+      _settings = await _db.getGoogleSheetsSettings();
+    } catch (error) {
+      _settings = _settings.copyWith(
+        lastSyncStatus: 'Gagal memuat pengaturan Google Sheet: $error',
+      );
+      return;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-    _isLoading = false;
-    notifyListeners();
+
+    if (_settings.isConfigured && _settings.autoSync) {
+      try {
+        await scheduleDailySheetSyncs();
+      } catch (error) {
+        _settings = _settings.copyWith(
+          lastSyncStatus: 'Gagal menjadwalkan sinkronisasi otomatis: $error',
+        );
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> saveSettings(GoogleSheetsSettings newSettings) async {
@@ -36,10 +52,19 @@ class SyncProvider extends ChangeNotifier {
       lastSyncAt: _settings.lastSyncAt,
       lastSyncStatus: _settings.lastSyncStatus,
     );
-    if (_settings.isConfigured && _settings.autoSync) {
-      await scheduleDailySheetSyncs();
-    }
     notifyListeners();
+    if (_settings.isConfigured && _settings.autoSync) {
+      try {
+        await scheduleDailySheetSyncs();
+      } catch (error) {
+        _settings = _settings.copyWith(
+          lastSyncStatus:
+              'Pengaturan tersimpan, tetapi jadwal otomatis gagal dibuat: $error',
+        );
+        notifyListeners();
+        rethrow;
+      }
+    }
   }
 
   Future<String> testConnection([GoogleSheetsSettings? override]) async {

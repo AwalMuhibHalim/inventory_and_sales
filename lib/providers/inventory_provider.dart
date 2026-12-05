@@ -39,9 +39,12 @@ class InventoryProvider extends ChangeNotifier {
   Future<void> loadProducts() async {
     _isLoading = true;
     notifyListeners();
-    _products = await _db.getProducts();
-    _isLoading = false;
-    notifyListeners();
+    try {
+      _products = await _db.getProducts();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   void setSearchQuery(String query) {

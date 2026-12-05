@@ -140,6 +140,10 @@ class DBHelper {
   // ---------------- TRANSACTIONS (PENJUALAN) ----------------
 
   Future<void> insertTransaction(SaleTransaction transaction) async {
+    if (!transaction.amountPaid.isFinite) {
+      throw StateError('Nominal pembayaran tidak valid');
+    }
+
     final db = await database;
     await db.transaction((txn) async {
       await txn.insert('transactions', transaction.toMap());
@@ -155,7 +159,10 @@ class DBHelper {
         if (changed != 1) throw Exception('Stok ${current.name} berubah. Muat ulang keranjang.');
       }
       final total = transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
-      if (transaction.amountPaid < total) throw Exception('Pembayaran kurang dari total transaksi');
+      if (!total.isFinite) throw StateError('Total transaksi tidak valid');
+      if (transaction.amountPaid < total) {
+        throw StateError('Pembayaran kurang dari total transaksi');
+      }
       transaction.total = total;
       transaction.changeDue = transaction.amountPaid - total;
       await txn.update('transactions', transaction.toMap(), where: 'id = ?', whereArgs: [transaction.id]);

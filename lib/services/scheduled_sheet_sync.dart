@@ -21,11 +21,11 @@ void googleSheetSyncCallbackDispatcher() {
 
     final now = DateTime.now();
     final db = DBHelper.instance;
-    final settings = await db.getGoogleSheetsSettings();
-    if (!settings.isConfigured || !settings.autoSync) return true;
-    await scheduleNextDailySheetSync(hour, from: now);
-
     try {
+      final settings = await db.getGoogleSheetsSettings();
+      if (!settings.isConfigured || !settings.autoSync) return true;
+      await scheduleNextDailySheetSync(hour, from: now);
+
       final today = DateTime(now.year, now.month, now.day);
       final tomorrow = today.add(const Duration(days: 1));
       final transactions = (await db.getTransactions()).where((tx) {
@@ -36,14 +36,20 @@ void googleSheetSyncCallbackDispatcher() {
           .syncDailyTransactions(settings, transactions);
       await db.updateGoogleSheetsSyncStatus(
         syncAt: DateTime.now(),
-        status: 'Sinkronisasi terjadwal pukul ${hour.toString().padLeft(2, '0')}.00: $count transaksi hari ini',
+        status:
+            'Sinkronisasi terjadwal pukul ${hour.toString().padLeft(2, '0')}.00: $count transaksi hari ini',
       );
       return true;
-    } catch (e) {
-      await db.updateGoogleSheetsSyncStatus(
-        syncAt: DateTime.now(),
-        status: 'Sinkronisasi terjadwal gagal: $e',
-      );
+    } catch (error) {
+      try {
+        await db.updateGoogleSheetsSyncStatus(
+          syncAt: DateTime.now(),
+          status: 'Sinkronisasi terjadwal gagal: $error',
+        );
+      } catch (statusError) {
+        debugPrint(
+            'Gagal menyimpan status sinkronisasi terjadwal: $statusError');
+      }
       return false;
     }
   });
@@ -62,13 +68,16 @@ Future<void> scheduleDailySheetSyncs() async {
   }
 }
 
-Future<void> scheduleNextDailySheetSync(int hour, {required DateTime from}) async {
-  if (defaultTargetPlatform != TargetPlatform.android || !_syncSlots.contains(hour)) return;
+Future<void> scheduleNextDailySheetSync(int hour,
+    {required DateTime from}) async {
+  if (defaultTargetPlatform != TargetPlatform.android ||
+      !_syncSlots.contains(hour)) return;
   var scheduledAt = DateTime(from.year, from.month, from.day, hour);
   if (!scheduledAt.isAfter(from)) {
     scheduledAt = scheduledAt.add(const Duration(days: 1));
   }
-  final dateKey = '${scheduledAt.year}${scheduledAt.month.toString().padLeft(2, '0')}${scheduledAt.day.toString().padLeft(2, '0')}';
+  final dateKey =
+      '${scheduledAt.year}${scheduledAt.month.toString().padLeft(2, '0')}${scheduledAt.day.toString().padLeft(2, '0')}';
   await Workmanager().registerOneOffTask(
     'google-sheet-$dateKey-$hour',
     _dailySheetSyncTask,

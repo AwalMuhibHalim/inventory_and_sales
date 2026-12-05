@@ -17,9 +17,17 @@ class ThermalPrinterService {
 
   static Future<void> _ensurePermission() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
-    final status = await Permission.bluetoothConnect.request();
-    if (!status.isGranted) {
-      throw Exception('Izin Bluetooth belum diberikan. Aktifkan izin Bluetooth di pengaturan aplikasi.');
+    final connectStatus = await Permission.bluetoothConnect.request();
+    final scanStatus = await Permission.bluetoothScan.request();
+    if (!connectStatus.isGranted || !scanStatus.isGranted) {
+      throw Exception(
+        'Izin Bluetooth Scan dan Connect diperlukan. Aktifkan kedua izin pada Pengaturan aplikasi.',
+      );
+    }
+    if (!await PrintBluetoothThermal.isPermissionBluetoothGranted) {
+      throw Exception(
+        'Izin Bluetooth belum aktif sepenuhnya. Aktifkan izin Bluetooth aplikasi lalu coba lagi.',
+      );
     }
   }
 
@@ -84,7 +92,7 @@ class ThermalPrinterService {
     final rule = List.filled(paper == 80 ? 48 : 32, '-').join();
     final bytes = <int>[
       ...generator.reset(),
-      ...generator.text('POS PENJUALAN', styles: const PosStyles(align: PosAlign.center, bold: true, width: PosTextSize.size2, height: PosTextSize.size2), linesAfter: 1),
+      ...generator.text('PUDING BY SRA', styles: const PosStyles(align: PosAlign.center, bold: true, width: PosTextSize.size2, height: PosTextSize.size2), linesAfter: 1),
       ...generator.text('STRUK PENJUALAN', styles: const PosStyles(align: PosAlign.center, bold: true)),
       ...generator.text('No: ${transaction.id}', maxCharsPerLine: paper == 80 ? 48 : 32),
       ...generator.text('Tanggal: ${DateFormat('dd/MM/yyyy HH:mm').format(transaction.date.toLocal())}'),
@@ -130,7 +138,7 @@ class ThermalPrinterService {
     final generator = Generator((await paperWidth()) == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
     final bytes = <int>[
       ...generator.reset(),
-      ...generator.text('POS PENJUALAN', styles: const PosStyles(align: PosAlign.center, bold: true)),
+      ...generator.text('PUDING BY SRA', styles: const PosStyles(align: PosAlign.center, bold: true)),
       ...generator.text('Tes cetak berhasil', styles: const PosStyles(align: PosAlign.center), linesAfter: 2),
       ...generator.feed(2),
       ...generator.cut(),

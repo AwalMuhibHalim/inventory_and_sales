@@ -26,7 +26,8 @@ class GoogleSheetsService {
         : 'Terhubung ke "$title"';
   }
 
-  Future<void> syncProduct(GoogleSheetsSettings settings, Product product) async {
+  Future<void> syncProduct(
+      GoogleSheetsSettings settings, Product product) async {
     await _postJson(settings, {
       'action': 'upsert_product',
       'sheetName': settings.productsSheetName,
@@ -34,7 +35,8 @@ class GoogleSheetsService {
     });
   }
 
-  Future<void> deleteProduct(GoogleSheetsSettings settings, String productId) async {
+  Future<void> deleteProduct(
+      GoogleSheetsSettings settings, String productId) async {
     await _postJson(settings, {
       'action': 'delete_product',
       'sheetName': settings.productsSheetName,
@@ -65,7 +67,7 @@ class GoogleSheetsService {
       'sheets': _sheetNamesPayload(settings),
       'products': products.map(_productToRowMap).toList(),
       'transactions': transactions.map(_transactionToPayload).toList(),
-    });
+    }, timeout: const Duration(minutes: 2));
     final prodCount = res['productsSynced'] ?? products.length;
     final txCount = res['transactionsSynced'] ?? transactions.length;
     return 'Tersinkron: $prodCount produk, $txCount transaksi';
@@ -89,35 +91,92 @@ class GoogleSheetsService {
       'sheetName': settings.productsSheetName,
     });
     final rows = res['products'];
-    if (rows is! List) return [];
+    if (rows is! List) {
+      throw const FormatException(
+        'Format data produk dari Google Sheet tidak valid',
+      );
+    }
+
     final result = <Product>[];
-    for (final raw in rows) {
-      if (raw is! Map) continue;
+    final ids = <String>{};
+    final skus = <String>{};
+    for (var index = 0; index < rows.length; index++) {
+      final raw = rows[index];
+      if (raw is! Map) {
+        throw FormatException(
+          'Data produk pada baris ${index + 2} tidak berbentuk objek',
+        );
+      }
+      if (raw.values.every(
+        (value) => value == null || value.toString().trim().isEmpty,
+      )) {
+        continue;
+      }
+
       final name = (raw['name'] ?? '').toString().trim();
       final sku = (raw['sku'] ?? '').toString().trim();
-      if (name.isEmpty || sku.isEmpty) continue;
+      if (name.isEmpty || sku.isEmpty) {
+        throw FormatException(
+          'Nama dan SKU wajib diisi pada baris ${index + 2}',
+        );
+      }
+
+      final rowNumber = index + 2;
       final idRaw = (raw['id'] ?? '').toString().trim();
-      final price = double.tryParse((raw['price'] ?? '0').toString()) ?? 0;
-      final stock = int.tryParse((raw['stock'] ?? '0').toString()) ??
-          (double.tryParse((raw['stock'] ?? '0').toString())?.round() ?? 0);
+      final id = idRaw.isEmpty ? _uuid.v4() : idRaw;
+      final price = _parseSheetNumber(raw['price'], 'harga', rowNumber);
+      final stockValue = _parseSheetNumber(raw['stock'], 'stok', rowNumber);
+      if (price < 0) {
+        throw FormatException(
+            'Harga tidak boleh negatif pada baris $rowNumber');
+      }
+      if (stockValue < 0 || stockValue != stockValue.truncateToDouble()) {
+        throw FormatException(
+          'Stok harus berupa bilangan bulat nol atau lebih pada baris $rowNumber',
+        );
+      }
+      if (!ids.add(id)) {
+        throw FormatException('ID produk duplikat pada baris $rowNumber');
+      }
+      if (!skus.add(sku.toLowerCase())) {
+        throw FormatException('SKU produk duplikat pada baris $rowNumber');
+      }
+
+      final category = (raw['category'] ?? '').toString().trim();
       result.add(Product(
-        id: idRaw.isEmpty ? _uuid.v4() : idRaw,
+        id: id,
         name: name,
         sku: sku,
-        category: (raw['category'] ?? 'Umum').toString().trim().isEmpty
-            ? 'Umum'
-            : (raw['category'] ?? 'Umum').toString().trim(),
-        price: price < 0 ? 0 : price,
-        stock: stock < 0 ? 0 : stock,
+        category: category.isEmpty ? 'Umum' : category,
+        price: price,
+        stock: stockValue.toInt(),
       ));
     }
     return result;
   }
 
+  double _parseSheetNumber(dynamic value, String field, int rowNumber) {
+    final parsed = value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString().trim() ?? '');
+    if (parsed == null || !parsed.isFinite) {
+      throw FormatException(
+        'Nilai $field tidak valid pada baris $rowNumber',
+      );
+    }
+    return parsed;
+  }
+
   Map<String, String> _sheetNamesPayload(GoogleSheetsSettings s) => {
-        'products': s.productsSheetName.trim().isEmpty ? 'Products' : s.productsSheetName.trim(),
-        'transactions': s.transactionsSheetName.trim().isEmpty ? 'Transactions' : s.transactionsSheetName.trim(),
-        'items': s.itemsSheetName.trim().isEmpty ? 'TransactionItems' : s.itemsSheetName.trim(),
+        'products': s.productsSheetName.trim().isEmpty
+            ? 'Products'
+            : s.productsSheetName.trim(),
+        'transactions': s.transactionsSheetName.trim().isEmpty
+            ? 'Transactions'
+            : s.transactionsSheetName.trim(),
+        'items': s.itemsSheetName.trim().isEmpty
+            ? 'TransactionItems'
+            : s.itemsSheetName.trim(),
       };
 
   Map<String, dynamic> _productToRowMap(Product p) => {
@@ -149,15 +208,24 @@ class GoogleSheetsService {
 
   Future<Map<String, dynamic>> _postJson(
     GoogleSheetsSettings settings,
-    Map<String, dynamic> payload,
+    Map<String, dynamic> payload, {
+    Duration timeout = _timeout,
+  }
   ) async {
-    final uri = _validateWebhookUri(settings.webhookUrl);
+    final uri = validateWebhookUrl(settings.webhookUrl);
     final bodyBytes = utf8.encode(jsonEncode(<String, dynamic>{
       ...payload,
-      if (settings.secretToken.trim().isNotEmpty) 'token': settings.secretToken.trim(),
+      if (settings.secretToken.trim().isNotEmpty)
+        'token': settings.secretToken.trim(),
     }));
 
-    final client = HttpClient()..connectionTimeout = _timeout;
+    final client = HttpClient()..connectionTimeout = timeout;
+    final timeoutWatch = Stopwatch()..start();
+    Duration remainingTimeout() {
+      final remaining = timeout - timeoutWatch.elapsed;
+      return remaining.isNegative ? Duration.zero : remaining;
+    }
+
     try {
       var currentUri = uri;
       var method = 'POST';
@@ -165,7 +233,9 @@ class GoogleSheetsService {
 
       var redirects = 0;
       while (true) {
-        final request = await client.openUrl(method, currentUri).timeout(_timeout);
+        final request = await client
+            .openUrl(method, currentUri)
+            .timeout(remainingTimeout());
         request.followRedirects = false;
         request.headers.set(HttpHeaders.acceptHeader, 'application/json');
         if (method == 'POST') {
@@ -173,7 +243,7 @@ class GoogleSheetsService {
           request.contentLength = bodyBytes.length;
           request.add(bodyBytes);
         }
-        response = await request.close().timeout(_timeout);
+        response = await request.close().timeout(remainingTimeout());
 
         final isRedirect = response.statusCode == HttpStatus.movedPermanently ||
             response.statusCode == HttpStatus.found ||
@@ -183,11 +253,26 @@ class GoogleSheetsService {
         if (!isRedirect) break;
 
         final location = response.headers.value(HttpHeaders.locationHeader);
-        await response.drain<void>();
+        await response.drain<void>().timeout(remainingTimeout());
         if (location == null || location.isEmpty || redirects >= 5) {
-          throw Exception('Terlalu banyak pengalihan (redirect) dari server Google Script');
+          throw Exception(
+              'Terlalu banyak pengalihan (redirect) dari server Google Script');
         }
-        currentUri = currentUri.resolve(location);
+        final nextUri = currentUri.resolve(location);
+        const allowedRedirectHosts = {
+          'script.google.com',
+          'script.googleusercontent.com',
+        };
+        if (nextUri.scheme != 'https' ||
+            nextUri.port != 443 ||
+            nextUri.userInfo.isNotEmpty ||
+            !allowedRedirectHosts.contains(nextUri.host.toLowerCase())) {
+          throw Exception(
+            'Web App mengalihkan koneksi ke luar Google Apps Script. '
+            'Pastikan deployment diatur ke "Execute as: Me" dan akses "Anyone".',
+          );
+        }
+        currentUri = nextUri;
         if (response.statusCode != HttpStatus.temporaryRedirect &&
             response.statusCode != HttpStatus.permanentRedirect) {
           method = 'GET';
@@ -195,16 +280,22 @@ class GoogleSheetsService {
         redirects++;
       }
 
-      final rawBody = await response.transform(utf8.decoder).join().timeout(_timeout);
+      final rawBody = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(remainingTimeout());
       if (response.statusCode < 200 || response.statusCode >= 300) {
         if (response.statusCode == HttpStatus.unauthorized ||
             response.statusCode == HttpStatus.forbidden) {
-          throw Exception('Web App menolak akses. Set deployment menjadi "Execute as: Me" dan akses "Anyone", lalu deploy versi baru.');
+          throw Exception(
+              'Web App menolak akses. Set deployment menjadi "Execute as: Me" dan akses "Anyone", lalu deploy versi baru.');
         }
         if (response.statusCode == HttpStatus.notFound) {
-          throw Exception('Deployment tidak ditemukan. Salin ulang URL /exec dari Deploy > Manage deployments.');
+          throw Exception(
+              'Deployment tidak ditemukan. Salin ulang URL /exec dari Deploy > Manage deployments.');
         }
-        throw Exception('HTTP ${response.statusCode}: ${_shortPreview(rawBody)}');
+        throw Exception(
+            'HTTP ${response.statusCode}: ${_shortPreview(rawBody)}');
       }
 
       dynamic decoded;
@@ -220,7 +311,8 @@ class GoogleSheetsService {
           );
         }
         if (bodyLower.contains('script function not found')) {
-          throw Exception('Deployment Apps Script memakai kode lama atau tidak berisi doPost. Tempel kode terbaru lalu deploy versi baru.');
+          throw Exception(
+              'Deployment Apps Script memakai kode lama atau tidak berisi doPost. Tempel kode terbaru lalu deploy versi baru.');
         }
         if (bodyLower.contains('requested document does not exist')) {
           throw Exception(
@@ -236,13 +328,17 @@ class GoogleSheetsService {
         throw Exception('Format respon Google Sheet tidak dikenali');
       }
       if (decoded['ok'] != true) {
-        final error = (decoded['error'] ?? 'Permintaan ditolak oleh Google Apps Script').toString();
+        final error =
+            (decoded['error'] ?? 'Permintaan ditolak oleh Google Apps Script')
+                .toString();
         final lowerError = error.toLowerCase();
         if (lowerError.contains('token')) {
-          throw Exception('Token tidak cocok. Samakan isi Token Rahasia aplikasi dengan SECRET_TOKEN di Code.gs, lalu deploy versi terbaru.');
+          throw Exception(
+              'Token tidak cocok. Samakan isi Token Rahasia aplikasi dengan SECRET_TOKEN di Code.gs, lalu deploy versi terbaru.');
         }
         if (lowerError.contains('aksi tidak dikenal')) {
-          throw Exception('Apps Script yang ter-deploy masih versi lama. Tempel kode terbaru dari aplikasi dan deploy versi baru.');
+          throw Exception(
+              'Apps Script yang ter-deploy masih versi lama. Tempel kode terbaru dari aplikasi dan deploy versi baru.');
         }
         throw Exception(error);
       }
@@ -250,33 +346,48 @@ class GoogleSheetsService {
     } on SocketException catch (e) {
       throw Exception('Tidak dapat terhubung ke internet (${e.message})');
     } on HandshakeException {
-      throw Exception('Koneksi HTTPS ke Google gagal. Periksa tanggal perangkat dan jaringan internet.');
+      throw Exception(
+          'Koneksi HTTPS ke Google gagal. Periksa tanggal perangkat dan jaringan internet.');
     } on HttpException catch (e) {
       throw Exception('Koneksi ke Web App gagal: ${e.message}');
     } on TimeoutException {
-      throw Exception('Koneksi ke Google Sheet timeout. Periksa jaringan Anda.');
+      throw Exception(
+          'Koneksi ke Google Sheet timeout. Periksa jaringan Anda.');
     } finally {
       client.close(force: true);
     }
   }
 
-  Uri _validateWebhookUri(String rawUrl) {
+  static Uri validateWebhookUrl(String rawUrl) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) {
       throw Exception('URL Web App Google Apps Script belum diisi');
     }
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.scheme != 'https' || uri.host.toLowerCase() != 'script.google.com') {
-      throw Exception('Masukkan URL deployment Apps Script, bukan link Google Sheet. URL harus diawali https://script.google.com/ dan berakhir /exec.');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.toLowerCase() != 'script.google.com' ||
+        uri.port != 443 ||
+        uri.userInfo.isNotEmpty) {
+      throw Exception(
+          'Masukkan URL deployment Apps Script, bukan link Google Sheet. URL harus diawali https://script.google.com/ dan berakhir /exec.');
     }
     final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
     final isStandardDeployment = parts.length == 4 &&
-        parts[0] == 'macros' && parts[1] == 's' && parts[2].isNotEmpty && parts[3] == 'exec';
+        parts[0] == 'macros' &&
+        parts[1] == 's' &&
+        parts[2].isNotEmpty &&
+        parts[3] == 'exec';
     final isWorkspaceDeployment = parts.length == 6 &&
-        parts[0] == 'a' && parts[1] == 'macros' && parts[2].isNotEmpty &&
-        parts[3] == 's' && parts[4].isNotEmpty && parts[5] == 'exec';
+        parts[0] == 'a' &&
+        parts[1] == 'macros' &&
+        parts[2].isNotEmpty &&
+        parts[3] == 's' &&
+        parts[4].isNotEmpty &&
+        parts[5] == 'exec';
     if (!isStandardDeployment && !isWorkspaceDeployment) {
-      throw Exception('URL harus memakai deployment Web App aktif yang berakhir /exec. URL /dev hanya untuk pengujian dari akun editor.');
+      throw Exception(
+          'URL harus memakai deployment Web App aktif yang berakhir /exec. URL /dev hanya untuk pengujian dari akun editor.');
     }
     return uri;
   }
@@ -297,11 +408,17 @@ function doGet() {
 }
 
 function doPost(e) {
+  let lock = null;
+  let lockHeld = false;
   try {
     const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (SECRET_TOKEN && payload.token !== SECRET_TOKEN) {
       return jsonOut({ ok: false, error: 'Token rahasia tidak valid' });
     }
+
+    lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    lockHeld = true;
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheetsCfg = payload.sheets || {};
@@ -354,6 +471,8 @@ function doPost(e) {
     }
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
+  } finally {
+    if (lockHeld) lock.releaseLock();
   }
 }
 
@@ -365,6 +484,16 @@ function ensureSheet(ss, name, headers) {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  } else {
+    const actualHeaders = sheet
+      .getRange(1, 1, 1, headers.length)
+      .getValues()[0]
+      .map(value => String(value).trim());
+    for (let i = 0; i < headers.length; i++) {
+      if (actualHeaders[i] !== headers[i]) {
+        throw new Error(`Header tidak sesuai pada sheet "${name}". Kolom ${i + 1} harus "${headers[i]}"`);
+      }
+    }
   }
   return sheet;
 }
@@ -400,11 +529,7 @@ function upsertTransactions(ss, txName, itemsName, transactions) {
   const txSheet = ensureSheet(ss, txName, ['id', 'date', 'total', 'amount_paid', 'change_due', 'items_summary']);
   const itemSheet = ensureSheet(ss, itemsName, ['transaction_id', 'date', 'product_id', 'product_name', 'price', 'qty', 'subtotal']);
   const txIndex = buildIdIndex(txSheet);
-  const existingItemTxIds = new Set();
-  if (itemSheet.getLastRow() >= 2) {
-    const col = itemSheet.getRange(2, 1, itemSheet.getLastRow() - 1, 1).getValues();
-    for (const r of col) existingItemTxIds.add(String(r[0]));
-  }
+  const itemIndex = buildTransactionItemIndex(itemSheet);
 
   for (const tx of transactions) {
     if (!tx || !tx.id) continue;
@@ -418,13 +543,44 @@ function upsertTransactions(ss, txName, itemsName, transactions) {
       txSheet.appendRow(txRow);
       txIndex[tx.id] = txSheet.getLastRow();
     }
-    if (!existingItemTxIds.has(String(tx.id))) {
-      for (const it of items) {
-        itemSheet.appendRow([tx.id, tx.date || '', it.product_id || '', it.product_name || '', Number(it.price || 0), Number(it.qty || 0), Number(it.subtotal || 0)]);
+    const transactionId = String(tx.id);
+    const transactionItems = itemIndex[transactionId] || (itemIndex[transactionId] = Object.create(null));
+    for (const it of items) {
+      const productId = String(it.product_id || '');
+      if (!productId) throw new Error(`Detail transaksi ${transactionId} tidak memiliki ID produk`);
+      const itemRow = [
+        transactionId,
+        tx.date || '',
+        productId,
+        it.product_name || '',
+        Number(it.price || 0),
+        Number(it.qty || 0),
+        Number(it.subtotal || 0),
+      ];
+      const existingItemRow = transactionItems[productId];
+      if (existingItemRow) {
+        itemSheet.getRange(existingItemRow, 1, 1, itemRow.length).setValues([itemRow]);
+      } else {
+        itemSheet.appendRow(itemRow);
+        transactionItems[productId] = itemSheet.getLastRow();
       }
-      existingItemTxIds.add(String(tx.id));
     }
   }
+}
+
+function buildTransactionItemIndex(sheet) {
+  const index = Object.create(null);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return index;
+  const rows = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    const transactionId = String(rows[i][0] || '').trim();
+    const productId = String(rows[i][2] || '').trim();
+    if (!transactionId || !productId) continue;
+    const transactionItems = index[transactionId] || (index[transactionId] = Object.create(null));
+    transactionItems[productId] = i + 2;
+  }
+  return index;
 }
 
 function readProducts(ss, sheetName) {
