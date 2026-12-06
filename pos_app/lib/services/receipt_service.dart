@@ -6,20 +6,38 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../models/transaction.dart';
+import '../utils/receipt_formatter.dart';
 import 'thermal_printer_service.dart';
 
 class ReceiptService {
   static String _money(double value) => 'Rp ${value.toStringAsFixed(0)}';
 
-  static Future<Uint8List> createPdf(SaleTransaction transaction) async {
+  static Future<Uint8List> createPdf(
+    SaleTransaction transaction, {
+    ReceiptPrintMode mode = ReceiptPrintMode.customer,
+  }) async {
     final pdf = pw.Document();
-    final height = max(300.0, 190.0 + transaction.items.length * 34.0);
+    final summaryLines =
+        ReceiptFormatter.summary(transaction, mode: mode).length;
+    final height = max(
+      300.0,
+      190.0 + transaction.items.length * 34.0 + summaryLines * 14.0,
+    );
     pdf.addPage(pw.Page(
       pageFormat: PdfPageFormat(226.77, height, marginAll: 12),
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Text('STRUK PENJUALAN', textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.Text(
+            mode == ReceiptPrintMode.customer
+                ? 'STRUK PENJUALAN'
+                : 'RINCIAN KASIR',
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
           pw.SizedBox(height: 8),
           pw.Text('No: ${transaction.id}', style: const pw.TextStyle(fontSize: 7)),
           pw.Text('Tanggal: ${transaction.date.toLocal()}', style: const pw.TextStyle(fontSize: 7)),
@@ -35,9 +53,7 @@ class ReceiptService {
                 ]),
               )),
           pw.Divider(),
-          _line('TOTAL', _money(transaction.total), bold: true),
-          _line('Tunai', _money(transaction.amountPaid)),
-          _line('Kembali', _money(transaction.changeDue)),
+          ..._summaryLines(transaction, mode),
           pw.SizedBox(height: 12),
           pw.Text('Terima kasih', textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
         ],
@@ -45,6 +61,14 @@ class ReceiptService {
     ));
     return pdf.save();
   }
+
+  static List<pw.Widget> _summaryLines(
+    SaleTransaction transaction,
+    ReceiptPrintMode mode,
+  ) =>
+      ReceiptFormatter.summary(transaction, mode: mode)
+          .map((line) => _line(line.label, line.value, bold: line.bold))
+          .toList();
 
   static pw.Widget _line(String label, String value, {bool bold = false}) => pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -56,16 +80,25 @@ class ReceiptService {
 
   static String _filename(SaleTransaction transaction) => 'struk-${transaction.id}.pdf';
 
-  static Future<void> print(SaleTransaction transaction) async {
-    final bytes = await createPdf(transaction);
+  static Future<void> print(
+    SaleTransaction transaction, {
+    ReceiptPrintMode mode = ReceiptPrintMode.customer,
+  }) async {
+    final bytes = await createPdf(transaction, mode: mode);
     await Printing.layoutPdf(name: _filename(transaction), onLayout: (_) async => bytes);
   }
 
-  static Future<void> printThermal(SaleTransaction transaction) =>
-      ThermalPrinterService.printTransaction(transaction);
+  static Future<void> printThermal(
+    SaleTransaction transaction, {
+    ReceiptPrintMode mode = ReceiptPrintMode.customer,
+  }) =>
+      ThermalPrinterService.printTransaction(transaction, mode: mode);
 
-  static Future<void> share(SaleTransaction transaction) async {
-    final bytes = await createPdf(transaction);
+  static Future<void> share(
+    SaleTransaction transaction, {
+    ReceiptPrintMode mode = ReceiptPrintMode.customer,
+  }) async {
+    final bytes = await createPdf(transaction, mode: mode);
     await Printing.sharePdf(bytes: bytes, filename: _filename(transaction));
   }
 }

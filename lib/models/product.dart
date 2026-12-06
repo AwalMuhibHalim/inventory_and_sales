@@ -5,6 +5,7 @@ class Product {
   String name;
   String sku;
   String category;
+  double? costPrice;
   double price;
   int stock;
   List<String> images;
@@ -16,6 +17,7 @@ class Product {
     required this.category,
     required this.price,
     required this.stock,
+    this.costPrice,
     this.images = const [],
   });
 
@@ -25,6 +27,7 @@ class Product {
       'name': name,
       'sku': sku,
       'category': category,
+      'cost_price': costPrice,
       'price': price,
       'stock': stock,
       'images': jsonEncode(images),
@@ -37,6 +40,7 @@ class Product {
       name: map['name'] as String,
       sku: map['sku'] as String,
       category: map['category'] as String,
+      costPrice: (map['cost_price'] as num?)?.toDouble(),
       price: (map['price'] as num).toDouble(),
       stock: map['stock'] as int,
       images: map['images'] == null ? [] : List<String>.from(jsonDecode(map['images'] as String)),
@@ -47,6 +51,7 @@ class Product {
     String? name,
     String? sku,
     String? category,
+    double? costPrice,
     double? price,
     int? stock,
     List<String>? images,
@@ -56,6 +61,7 @@ class Product {
       name: name ?? this.name,
       sku: sku ?? this.sku,
       category: category ?? this.category,
+      costPrice: costPrice ?? this.costPrice,
       price: price ?? this.price,
       stock: stock ?? this.stock,
       images: images ?? this.images,

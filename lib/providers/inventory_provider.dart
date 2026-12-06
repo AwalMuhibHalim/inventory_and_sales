@@ -17,6 +17,7 @@ class InventoryProvider extends ChangeNotifier {
   List<Product> _products = [];
   String _searchQuery = '';
   bool _isLoading = false;
+  int _lowStockThreshold = DBHelper.defaultLowStockThreshold;
 
   bool get isLoading => _isLoading;
 
@@ -33,18 +34,26 @@ class InventoryProvider extends ChangeNotifier {
 
   int get totalProducts => _products.length;
   int get totalStock => _products.fold(0, (sum, p) => sum + p.stock);
+  int get lowStockThreshold => _lowStockThreshold;
   List<Product> get lowStockProducts =>
-      _products.where((p) => p.stock <= 5).toList();
+      _products.where((p) => p.stock <= _lowStockThreshold).toList();
 
   Future<void> loadProducts() async {
     _isLoading = true;
     notifyListeners();
     try {
       _products = await _db.getProducts();
+      _lowStockThreshold = await _db.getLowStockThreshold();
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> setLowStockThreshold(int threshold) async {
+    await _db.setLowStockThreshold(threshold);
+    _lowStockThreshold = threshold;
+    notifyListeners();
   }
 
   void setSearchQuery(String query) {
@@ -56,16 +65,21 @@ class InventoryProvider extends ChangeNotifier {
     required String name,
     required String sku,
     required String category,
+    required double costPrice,
     required double price,
     required int stock,
     List<String> images = const [],
   }) async {
+    if (!costPrice.isFinite || costPrice < 0) {
+      throw ArgumentError('HPP harus angka nol atau lebih');
+    }
     if (await _db.skuExists(sku)) throw Exception('SKU sudah digunakan');
     final product = Product(
       id: _uuid.v4(),
       name: name,
       sku: sku,
       category: category,
+      costPrice: costPrice,
       price: price,
       stock: stock,
       images: images,
@@ -76,6 +90,11 @@ class InventoryProvider extends ChangeNotifier {
   }
 
   Future<void> updateProduct(Product product) async {
+    if (product.costPrice == null ||
+        !product.costPrice!.isFinite ||
+        product.costPrice! < 0) {
+      throw ArgumentError('HPP harus angka nol atau lebih');
+    }
     if (await _db.skuExists(product.sku, excludingId: product.id)) {
       throw Exception('SKU sudah digunakan');
     }

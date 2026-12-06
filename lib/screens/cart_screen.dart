@@ -1,15 +1,179 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/transaction.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
+import '../services/db_helper.dart';
 import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
 import '../services/thermal_printer_service.dart';
+import '../utils/receipt_formatter.dart';
 import 'thermal_printer_settings_screen.dart';
 
-class CartScreen extends StatelessWidget {
+class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
+
+  @override
+  State<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends State<CartScreen> {
+  final _channelFormKey = GlobalKey<FormState>();
+  final _commissionController = TextEditingController();
+  final Map<SalesChannel, double> _platformRates = {};
+  SalesChannel _selectedChannel = SalesChannel.store;
+  bool _ratesLoading = true;
+  String? _ratesError;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlatformRates();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    final cart = context.read<CartProvider>();
+    _selectedChannel = cart.salesChannel;
+    _commissionController.text = cart.commissionRate.toString();
+    _initialized = true;
+  }
+
+  @override
+  void dispose() {
+    _commissionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPlatformRates() async {
+    try {
+      final rates = await DBHelper.instance.getPlatformCommissionRates();
+      if (mounted) setState(() => _platformRates.addAll(rates));
+    } on Exception catch (error) {
+      if (mounted) setState(() => _ratesError = error.toString());
+    } finally {
+      if (mounted) setState(() => _ratesLoading = false);
+    }
+  }
+
+  double? _parseCommissionRate(String value) {
+    final rate = double.tryParse(value.trim().replaceAll(',', '.'));
+    if (rate == null || !rate.isFinite || rate < 0 || rate >= 100) {
+      return null;
+    }
+    return rate;
+  }
+
+  String? _validateCommissionRate(String? value) =>
+      _parseCommissionRate(value ?? '') == null
+          ? 'Komisi harus 0 sampai kurang dari 100%'
+          : null;
+
+  void _selectChannel(SalesChannel channel, CartProvider cart) {
+    final rate = channel.isPlatform ? _platformRates[channel] ?? 0.0 : 0.0;
+    setState(() {
+      _selectedChannel = channel;
+      _commissionController.text = rate.toString();
+    });
+    cart.setSalesChannel(channel, rate);
+  }
+
+  Widget _buildChannelCard(CartProvider cart) => Form(
+        key: _channelFormKey,
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<SalesChannel>(
+                  value: _selectedChannel,
+                  decoration: const InputDecoration(
+                    labelText: 'Saluran penjualan',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: SalesChannel.values
+                      .map(
+                        (channel) => DropdownMenuItem(
+                          value: channel,
+                          child: Text(channel.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _ratesLoading || cart.isCheckingOut
+                      ? null
+                      : (channel) {
+                          if (channel != null) _selectChannel(channel, cart);
+                        },
+                ),
+                if (_ratesLoading) ...[
+                  const SizedBox(height: 8),
+                  const LinearProgressIndicator(),
+                ],
+                if (_ratesError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tarif default gagal dimuat: $_ratesError. Masukkan tarif transaksi secara manual.',
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+                if (_selectedChannel.isPlatform) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _commissionController,
+                    enabled: !cart.isCheckingOut,
+                    decoration: InputDecoration(
+                      labelText: 'Komisi ${_selectedChannel.label}',
+                      suffixText: '%',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: _validateCommissionRate,
+                    onChanged: (value) {
+                      final rate = _parseCommissionRate(value);
+                      if (rate != null) {
+                        cart.setSalesChannel(_selectedChannel, rate);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Harga platform dihitung gross-up agar setelah komisi, pendapatan mendekati harga jual biasa.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  _summaryLine('Harga jual biasa', cart.baseTotal),
+                  _summaryLine('Komisi platform', cart.platformFee),
+                  _summaryLine('Pendapatan bersih', cart.netTotal, bold: true),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _summaryLine(String label, double amount, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label),
+            Text(
+              formatCurrency(amount),
+              style: TextStyle(fontWeight: bold ? FontWeight.bold : null),
+            ),
+          ],
+        ),
+      );
 
   Future<void> _checkout(BuildContext context, double amountPaid) async {
     final cart = context.read<CartProvider>();
@@ -40,9 +204,10 @@ class CartScreen extends StatelessWidget {
             children: [
               Text(
                 'Total: ${formatCurrency(transaction.total)}\n'
+                'Saluran: ${transaction.salesChannel.label}\n'
+                '${transaction.salesChannel.isPlatform ? 'Komisi: ${formatCurrency(transaction.platformFee)}\nPendapatan bersih: ${formatCurrency(transaction.netTotal)}\n' : ''}'
                 'Jumlah item: ${transaction.items.length}\n'
-                '\nDibayar: ${formatCurrency(transaction.amountPaid)}'
-                '\nKembalian: ${formatCurrency(transaction.changeDue)}',
+                '${transaction.salesChannel.isPlatform ? 'Total order platform: ${formatCurrency(transaction.total)}' : '\nDibayar: ${formatCurrency(transaction.amountPaid)}\nKembalian: ${formatCurrency(transaction.changeDue)}'}',
               ),
               if (inventoryRefreshError != null) ...[
                 const SizedBox(height: 12),
@@ -77,7 +242,7 @@ class CartScreen extends StatelessWidget {
                 }
               },
               icon: const Icon(Icons.print_outlined),
-              label: const Text('Cetak struk'),
+              label: const Text('Cetak struk pelanggan'),
             ),
             TextButton.icon(
               onPressed: () async {
@@ -92,7 +257,27 @@ class CartScreen extends StatelessWidget {
                 }
               },
               icon: const Icon(Icons.bluetooth_connected),
-              label: const Text('Cetak termal'),
+              label: const Text('Cetak termal pelanggan'),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                try {
+                  await ThermalPrinterService.printTransaction(
+                    transaction,
+                    mode: ReceiptPrintMode.internal,
+                  );
+                  messenger.showSnackBar(const SnackBar(
+                    content: Text('Rincian kasir dikirim ke printer termal'),
+                  ));
+                } catch (error) {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text('Rincian kasir gagal dicetak: $error')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.summarize_outlined),
+              label: const Text('Cetak rincian kasir'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
@@ -110,6 +295,11 @@ class CartScreen extends StatelessWidget {
   }
 
   Future<void> _requestPayment(BuildContext context, CartProvider cart) async {
+    if (_selectedChannel.isPlatform) {
+      if (!(_channelFormKey.currentState?.validate() ?? false)) return;
+      await _checkout(context, cart.total);
+      return;
+    }
     final controller =
         TextEditingController(text: cart.total.toStringAsFixed(0));
     final amount = await showDialog<double>(
@@ -215,10 +405,11 @@ class CartScreen extends StatelessWidget {
             )
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-              itemCount: cart.lines.length,
+              itemCount: cart.lines.length + 1,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
-                final line = cart.lines[index];
+                if (index == 0) return _buildChannelCard(cart);
+                final line = cart.lines[index - 1];
                 return Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -269,7 +460,13 @@ class CartScreen extends StatelessWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(formatCurrency(line.product.price)),
+                                  Text(
+                                    'Harga jual: ${formatCurrency(line.product.price)}',
+                                  ),
+                                  if (cart.salesChannel.isPlatform)
+                                    Text(
+                                      'Harga ${cart.salesChannel.label}: ${formatCurrency(cart.unitPrice(line.product))}',
+                                    ),
                                   const SizedBox(height: 2),
                                   Text(
                                     'Stok: ${line.product.stock}',
@@ -322,7 +519,7 @@ class CartScreen extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              formatCurrency(line.subtotal),
+                              formatCurrency(cart.lineSubtotal(line)),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -353,7 +550,9 @@ class CartScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Total (${cart.itemCount} item)',
+                          cart.salesChannel.isPlatform
+                              ? 'Total order platform (${cart.itemCount} item)'
+                              : 'Total (${cart.itemCount} item)',
                           style: TextStyle(color: colors.onSurfaceVariant),
                         ),
                         Text(
@@ -365,6 +564,16 @@ class CartScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (cart.salesChannel.isPlatform) ...[
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'Diterima setelah komisi: ${formatCurrency(cart.netTotal)}',
+                          style: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -383,7 +592,11 @@ class CartScreen extends StatelessWidget {
                               )
                             : const Icon(Icons.check_circle_outline),
                         label: Text(
-                          cart.isCheckingOut ? 'Memproses...' : 'Checkout',
+                          cart.isCheckingOut
+                              ? 'Memproses...'
+                              : cart.salesChannel.isPlatform
+                                  ? 'Catat penjualan ${cart.salesChannel.label}'
+                                  : 'Checkout',
                         ),
                       ),
                     ),

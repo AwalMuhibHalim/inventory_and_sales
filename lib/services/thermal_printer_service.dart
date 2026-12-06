@@ -7,6 +7,7 @@ import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
 import '../utils/formatters.dart';
+import '../utils/receipt_formatter.dart';
 
 class ThermalPrinterService {
   ThermalPrinterService._();
@@ -76,7 +77,10 @@ class ThermalPrinterService {
     }
   }
 
-  static Future<void> printTransaction(SaleTransaction transaction) async {
+  static Future<void> printTransaction(
+    SaleTransaction transaction, {
+    ReceiptPrintMode mode = ReceiptPrintMode.customer,
+  }) async {
     final address = await savedAddress();
     if (address == null || address.isEmpty) {
       throw Exception('Pilih printer Bluetooth terlebih dahulu di menu Pengaturan Printer.');
@@ -93,7 +97,12 @@ class ThermalPrinterService {
     final bytes = <int>[
       ...generator.reset(),
       ...generator.text('PUDING BY SRA', styles: const PosStyles(align: PosAlign.center, bold: true, width: PosTextSize.size2, height: PosTextSize.size2), linesAfter: 1),
-      ...generator.text('STRUK PENJUALAN', styles: const PosStyles(align: PosAlign.center, bold: true)),
+      ...generator.text(
+        mode == ReceiptPrintMode.customer
+            ? 'STRUK PENJUALAN'
+            : 'RINCIAN KASIR',
+        styles: const PosStyles(align: PosAlign.center, bold: true),
+      ),
       ...generator.text('No: ${transaction.id}', maxCharsPerLine: paper == 80 ? 48 : 32),
       ...generator.text('Tanggal: ${DateFormat('dd/MM/yyyy HH:mm').format(transaction.date.toLocal())}'),
       ...generator.text(rule),
@@ -107,18 +116,7 @@ class ThermalPrinterService {
     }
     bytes.addAll([
       ...generator.text(rule),
-      ...generator.row([
-        PosColumn(text: 'TOTAL', width: 5, styles: const PosStyles(bold: true)),
-        PosColumn(text: formatCurrency(transaction.total), width: 7, styles: const PosStyles(align: PosAlign.right, bold: true)),
-      ]),
-      ...generator.row([
-        PosColumn(text: 'Tunai', width: 5),
-        PosColumn(text: formatCurrency(transaction.amountPaid), width: 7, styles: const PosStyles(align: PosAlign.right)),
-      ]),
-      ...generator.row([
-        PosColumn(text: 'Kembalian', width: 5),
-        PosColumn(text: formatCurrency(transaction.changeDue), width: 7, styles: const PosStyles(align: PosAlign.right)),
-      ]),
+      ..._summaryLines(generator, transaction, mode),
       ...generator.text('Terima kasih', styles: const PosStyles(align: PosAlign.center), linesAfter: 2),
       ...generator.feed(2),
       ...generator.cut(),
@@ -127,6 +125,31 @@ class ThermalPrinterService {
       throw Exception('Printer tidak menerima data struk. Periksa kertas dan koneksi Bluetooth.');
     }
   }
+
+  static List<int> _summaryLines(
+    Generator generator,
+    SaleTransaction transaction,
+    ReceiptPrintMode mode,
+  ) =>
+      ReceiptFormatter.summary(transaction, mode: mode)
+          .expand(
+            (line) => generator.row([
+              PosColumn(
+                text: line.label,
+                width: 5,
+                styles: PosStyles(bold: line.bold),
+              ),
+              PosColumn(
+                text: line.value,
+                width: 7,
+                styles: PosStyles(
+                  align: PosAlign.right,
+                  bold: line.bold,
+                ),
+              ),
+            ]),
+          )
+          .toList();
 
   static Future<void> printTest() async {
     final address = await savedAddress();

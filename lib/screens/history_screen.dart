@@ -114,9 +114,25 @@ class _TransactionCard extends StatelessWidget {
               Text(formatDate(transaction.date), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               const SizedBox(height: 4),
               Text('${transaction.items.length} jenis produk • $itemCount item', style: theme.textTheme.bodyMedium),
+              Text(
+                '${transaction.salesChannel.label} • Komisi ${formatCurrency(transaction.platformFee)} • Bersih ${formatCurrency(transaction.netTotal)}',
+                style: theme.textTheme.bodySmall,
+              ),
+              Text(
+                transaction.costTotal == null
+                    ? 'Margin tidak tersedia: HPP belum tercatat'
+                    : 'Laba ${formatCurrency(transaction.estimatedProfit!)} • Margin ${transaction.marginPercentage?.toStringAsFixed(1) ?? '—'}%',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: transaction.costTotal == null
+                      ? theme.colorScheme.onSurfaceVariant
+                      : theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ])),
             const SizedBox(width: 8),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('Omzet', style: theme.textTheme.bodySmall),
               Text(formatCurrency(transaction.total), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               Icon(Icons.chevron_right, size: 18, color: theme.colorScheme.onSurfaceVariant),

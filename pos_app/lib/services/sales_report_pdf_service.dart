@@ -16,6 +16,20 @@ class SalesReportPdfService {
   }) async {
     final revenue = transactions.fold<double>(
         0, (total, transaction) => total + transaction.total);
+    final platformFees = transactions.fold<double>(
+        0, (total, transaction) => total + transaction.platformFee);
+    final netRevenue = transactions.fold<double>(
+        0, (total, transaction) => total + transaction.netTotal);
+    final hasCompleteCost = transactions.isNotEmpty &&
+        transactions.every((transaction) => transaction.costTotal != null);
+    final costTotal = hasCompleteCost
+        ? transactions.fold<double>(
+            0, (total, transaction) => total + transaction.costTotal!)
+        : null;
+    final estimatedProfit = costTotal == null ? null : netRevenue - costTotal;
+    final marginPercentage = estimatedProfit == null || netRevenue <= 0
+        ? null
+        : estimatedProfit / netRevenue * 100;
     final units = transactions.fold<int>(
       0,
       (total, transaction) =>
@@ -26,7 +40,7 @@ class SalesReportPdfService {
     final pdf = pw.Document();
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
+        pageFormat: PdfPageFormat.a4.landscape,
         margin: const pw.EdgeInsets.all(32),
         build: (context) => [
           pw.Header(
@@ -42,7 +56,31 @@ class SalesReportPdfService {
           pw.TableHelper.fromTextArray(
             headers: const ['Ringkasan', 'Nilai'],
             data: [
-              ['Total penjualan', formatCurrency(revenue)],
+              ['Omzet', formatCurrency(revenue)],
+              ['Komisi platform', formatCurrency(platformFees)],
+              ['Pendapatan bersih', formatCurrency(netRevenue)],
+              [
+                'Total HPP',
+                transactions.isEmpty
+                    ? '—'
+                    : costTotal == null
+                        ? 'Tidak lengkap - HPP beberapa transaksi belum tersimpan'
+                        : formatCurrency(costTotal),
+              ],
+              [
+                'Laba estimasi',
+                transactions.isEmpty
+                    ? '—'
+                    : estimatedProfit == null
+                        ? 'Tidak tersedia - HPP belum lengkap'
+                        : formatCurrency(estimatedProfit),
+              ],
+              [
+                'Margin estimasi',
+                marginPercentage == null
+                    ? '—'
+                    : '${marginPercentage.toStringAsFixed(1)}%',
+              ],
               ['Jumlah transaksi', '${transactions.length}'],
               ['Unit terjual', '$units'],
               ['Target periode', formatCurrency(target)],
@@ -63,18 +101,22 @@ class SalesReportPdfService {
           pw.SizedBox(height: 8),
           pw.TableHelper.fromTextArray(
             headers: const [
-              'ID transaksi',
-              'Tanggal',
+              'ID / tanggal / saluran',
               'Produk dan jumlah',
-              'Total'
+              'Omzet',
+              'Komisi',
+              'Bersih',
+              'HPP / laba / margin'
             ],
             data: transactions.isEmpty
                 ? [
                     [
-                      '-',
-                      '-',
                       'Tidak ada transaksi pada filter ini',
-                      formatCurrency(0)
+                      '-',
+                      formatCurrency(0),
+                      formatCurrency(0),
+                      formatCurrency(0),
+                      '—',
                     ],
                   ]
                 : transactions.map((transaction) {
@@ -85,20 +127,28 @@ class SalesReportPdfService {
                         )
                         .join('\n');
                     return [
-                      transaction.id,
-                      formatDate(transaction.date),
+                      '${transaction.id}\n${formatDate(transaction.date)}\n${transaction.salesChannel.label}',
                       items.isEmpty ? '-' : items,
                       formatCurrency(transaction.total),
+                      formatCurrency(transaction.platformFee),
+                      formatCurrency(transaction.netTotal),
+                      transaction.estimatedProfit == null
+                          ? 'HPP belum tersedia'
+                          : '${formatCurrency(transaction.costTotal!)}\n'
+                              '${formatCurrency(transaction.estimatedProfit!)}\n'
+                              '${transaction.marginPercentage?.toStringAsFixed(1) ?? '—'}%',
                     ];
                   }).toList(),
             headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
             cellPadding: const pw.EdgeInsets.all(6),
             columnWidths: const {
-              0: pw.FlexColumnWidth(1.7),
-              1: pw.FlexColumnWidth(1.5),
-              2: pw.FlexColumnWidth(2.4),
-              3: pw.FlexColumnWidth(1.4),
+              0: pw.FlexColumnWidth(2),
+              1: pw.FlexColumnWidth(2.4),
+              2: pw.FlexColumnWidth(1.1),
+              3: pw.FlexColumnWidth(1),
+              4: pw.FlexColumnWidth(1.2),
+              5: pw.FlexColumnWidth(1.8),
             },
           ),
         ],

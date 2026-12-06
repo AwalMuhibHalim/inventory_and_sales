@@ -103,6 +103,41 @@ class _ThermalPrinterSettingsScreenState extends State<ThermalPrinterSettingsScr
                 ThermalPrinterService.setPaperWidth(value.first);
               },
             ),
+            const SizedBox(height: 20),
+            Text(
+              'Format cetak transaksi',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: Column(
+                children: const [
+                  ListTile(
+                    leading: Icon(Icons.person_outline),
+                    title: Text('Struk pelanggan'),
+                    subtitle: Text(
+                      'Menampilkan nama produk, harga jual, jumlah, dan total. Informasi omzet, komisi, HPP, serta margin tidak dicetak.',
+                    ),
+                  ),
+                  Divider(height: 1),
+                  ListTile(
+                    leading: Icon(Icons.receipt_long_outlined),
+                    title: Text('Rincian internal kasir'),
+                    subtitle: Text(
+                      'Dipilih terpisah dari detail transaksi. Menampilkan omzet, komisi dan pendapatan bersih platform, HPP, laba estimasi, serta margin.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Gunakan aksi “Cetak struk pelanggan” untuk salinan customer dan “Cetak rincian kasir” untuk catatan internal.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
             const SizedBox(height: 24),
             Row(children: [
               Expanded(child: Text('Printer terpasang', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),

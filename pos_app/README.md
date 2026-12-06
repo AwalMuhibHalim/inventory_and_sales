@@ -2,13 +2,45 @@
 
 Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 
-- **Inventory** — kelola daftar produk (tambah, edit, hapus, cari, pantau stok menipis).
-- **Penjualan** — pilih produk, masukkan ke keranjang, checkout, stok otomatis berkurang.
+- **Inventory** — kelola produk, HPP/modal, harga jual, dan stok menipis.
+- **Penjualan** — checkout toko atau pencatatan manual Gojek, Shopee, dan Grab; stok otomatis berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
-- **Riwayat Transaksi** — daftar transaksi yang sudah terjadi beserta detail item.
-- **Laporan Penjualan** — ringkasan, grafik, dan rincian transaksi dengan filter periode/tanggal serta pencarian berdasarkan ID transaksi atau nama produk. Laporan yang sedang ditampilkan dapat diekspor sebagai PDF untuk disimpan atau dibagikan.
+- **Tampilan & peringatan stok** — ukuran teks aplikasi fleksibel dan ambang stok menipis dapat diatur per perangkat.
+- **Riwayat Transaksi** — daftar transaksi beserta saluran, omzet, komisi, pendapatan bersih, dan estimasi laba/margin.
+- **Laporan Penjualan** — ringkasan dan grafik dengan filter periode/tanggal serta pencarian transaksi/produk. Ekspor PDF mengikuti filter dan menyertakan omzet, komisi, pendapatan bersih, HPP, laba, dan margin.
+- **Cetak struk** — struk pelanggan hanya memuat produk, harga jual, dan total; rincian internal kasir dipilih terpisah dan memuat omzet, komisi, HPP, laba, serta margin.
+- **Backup & Restore** — bagikan backup lengkap melalui menu berbagi perangkat dan pulihkan di perangkat lain.
 
 Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi tetap berfungsi tanpa koneksi internet/backend.
+
+### Penjualan e-commerce dan laporan margin
+
+- Admin dapat mengatur komisi default tiap platform. Tarif juga dapat disesuaikan saat transaksi; tarif yang dipakai, biaya platform, saluran, dan HPP produk disimpan sebagai snapshot transaksi.
+- Harga platform dihitung dengan rumus gross-up `harga jual ÷ (1 − komisi/100)` dan dibulatkan ke Rupiah. Hasil bersih dapat berbeda sedikit karena pembulatan.
+- Margin estimasi dihitung dari `(pendapatan bersih − HPP) ÷ pendapatan bersih`. Transaksi lama/produk tanpa snapshot HPP ditandai belum tersedia, bukan dianggap berlaba penuh.
+- Sinkronisasi Google Sheets membawa HPP, saluran, komisi, biaya platform, dan rincian margin. Jika memakai Apps Script, salin template terbaru dari pengaturan aplikasi dan deploy versi baru; header tambahan akan ditambahkan ke akhir sheet yang sudah ada.
+
+### Pemindahan data antarperangkat
+
+Admin membuka kartu **Backup & restore data** di dashboard, lalu memilih **Buat
+& bagikan backup**. Pilih aplikasi transfer/penyimpanan tepercaya untuk mengirim
+file `.posbackup`; di perangkat tujuan, pilih **Pulihkan backup perangkat lain**
+pada halaman setup akun atau buka menu yang sama dari dashboard. Backup meliputi
+produk dan foto, stok, riwayat transaksi dan item, akun pengguna, serta seluruh
+pengaturan lokal. Restore mengganti seluruh data perangkat tujuan secara atomik
+dan akan meminta login ulang menggunakan akun dari backup. Hanya file backup
+dengan versi skema yang sama yang diterima. File tidak dienkripsi dan memuat
+data sensitif termasuk token Google Sheets, jadi jangan dibagikan secara publik.
+
+### Tampilan dan batas stok menipis
+
+Menu **Atur tampilan** di header beranda menyediakan pemilihan warna latar dan
+pengatur ukuran teks dari 85% sampai 120% (pengaturan aksesibilitas sistem tetap
+dihormati). Di dashboard, tombol batas di bagian **Stok menipis** menentukan
+stok maksimum yang ditandai sebagai menipis; batas tersebut tersimpan lokal dan
+digunakan juga pada warna stok di halaman Inventory. Nilai awalnya 5 unit.
+Pengelolaan akun admin/kasir tersedia sebagai kartu di dashboard supaya menu
+navigasi bawah tetap ringkas.
 
 ## Struktur Proyek
 
@@ -20,6 +52,7 @@ lib/
 │   └── transaction.dart           # Model transaksi & item transaksi
 ├── services/
 │   ├── db_helper.dart             # Helper SQLite (CRUD produk & transaksi)
+│   ├── backup_restore_service.dart # Validasi, ekspor, dan pemulihan backup
 │   ├── receipt_service.dart        # Cetak dan berbagi struk PDF
 │   └── sales_report_pdf_service.dart # Ekspor laporan penjualan ke PDF
 ├── providers/
@@ -28,6 +61,7 @@ lib/
 ├── screens/
 │   ├── home_screen.dart           # Bottom navigation utama
 │   ├── dashboard_screen.dart
+│   ├── backup_restore_screen.dart # Berbagi/pemulihan data antarperangkat
 │   ├── inventory_screen.dart
 │   ├── product_form_screen.dart   # Form tambah/edit produk
 │   ├── sales_screen.dart          # Pilih produk untuk dijual
@@ -63,9 +97,9 @@ lib/
 - `uuid` — generate ID unik untuk produk & transaksi
 - `fl_chart` — grafik tren penjualan
 - `pdf` + `printing` — membuat dan mengekspor struk/laporan PDF
+- `share_plus` + `file_picker` — membagikan backup dan memilih file untuk restore
 
 ## Pengembangan Selanjutnya (Saran)
 
 - Laporan lanjutan, misalnya ringkasan per kasir atau metode pembayaran
-- Backup dan pemulihan database lokal
 - Barcode scanner untuk pencarian produk lebih cepat

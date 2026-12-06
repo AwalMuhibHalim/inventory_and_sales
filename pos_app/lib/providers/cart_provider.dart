@@ -25,11 +25,39 @@ class CartProvider extends ChangeNotifier {
   void attachSync(SyncProvider sync) => _sync = sync;
 
   final Map<String, CartLine> _lines = {};
+  SalesChannel _salesChannel = SalesChannel.store;
+  double _commissionRate = 0;
 
   List<CartLine> get lines => _lines.values.toList();
   int get itemCount => _lines.values.fold(0, (sum, l) => sum + l.qty);
-  double get total => _lines.values.fold(0.0, (sum, l) => sum + l.subtotal);
+  SalesChannel get salesChannel => _salesChannel;
+  double get commissionRate => _commissionRate;
+  double get baseTotal =>
+      _lines.values.fold(0.0, (sum, line) => sum + line.subtotal);
+  double get total =>
+      _lines.values.fold(0.0, (sum, line) => sum + lineSubtotal(line));
+  double get platformFee =>
+      _salesChannel.isPlatform ? (total * _commissionRate / 100).roundToDouble() : 0;
+  double get netTotal => total - platformFee;
   bool get isEmpty => _lines.isEmpty;
+
+  double unitPrice(Product product) => _salesChannel.isPlatform
+      ? platformAdjustedUnitPrice(product.price, _commissionRate)
+      : product.price;
+
+  double lineSubtotal(CartLine line) => unitPrice(line.product) * line.qty;
+
+  void setSalesChannel(SalesChannel channel, double commissionRate) {
+    if (!commissionRate.isFinite ||
+        commissionRate < 0 ||
+        commissionRate >= 100 ||
+        (!channel.isPlatform && commissionRate != 0)) {
+      throw ArgumentError('Persentase komisi platform tidak valid');
+    }
+    _salesChannel = channel;
+    _commissionRate = commissionRate;
+    notifyListeners();
+  }
 
   void addProduct(Product product) {
     if (product.stock <= 0) return;
@@ -77,13 +105,19 @@ class CartProvider extends ChangeNotifier {
     if (_lines.isEmpty) {
       throw Exception('Keranjang masih kosong');
     }
+    if (!amountPaid.isFinite) {
+      throw StateError('Nominal pembayaran tidak valid');
+    }
     if (amountPaid < total) throw Exception('Uang diterima kurang dari total');
+    if (_salesChannel.isPlatform && (amountPaid - total).abs() > 0.01) {
+      throw StateError('Nominal penjualan platform harus sesuai total order');
+    }
 
     final items = _lines.values
         .map((l) => TransactionItem(
               productId: l.product.id,
               productName: l.product.name,
-              price: l.product.price,
+              price: unitPrice(l.product),
               qty: l.qty,
             ))
         .toList();
@@ -93,11 +127,16 @@ class CartProvider extends ChangeNotifier {
       date: DateTime.now(),
       total: total,
       amountPaid: amountPaid,
+      salesChannel: _salesChannel,
+      commissionRate: _commissionRate,
       items: items,
     );
 
     await _db.insertTransaction(transaction);
     clear();
+    _salesChannel = SalesChannel.store;
+    _commissionRate = 0;
+    notifyListeners();
     unawaited(_sync?.syncTransactionInBackground(transaction));
     return transaction;
   }

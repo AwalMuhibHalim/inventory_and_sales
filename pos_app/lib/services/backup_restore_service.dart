@@ -1,0 +1,244 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+
+import 'db_helper.dart';
+
+class BackupRestoreService {
+  static const backupExtension = 'posbackup';
+  static const _format = 'inventory_and_sales_backup';
+  static const _formatVersion = 1;
+  static const _maxBackupBytes = 100 * 1024 * 1024;
+  static const _columns = <String, Set<String>>{
+    'products': {
+      'id',
+      'name',
+      'sku',
+      'category',
+      'cost_price',
+      'price',
+      'stock',
+      'images',
+    },
+    'transactions': {
+      'id',
+      'date',
+      'total',
+      'amount_paid',
+      'change_due',
+      'sales_channel',
+      'commission_rate',
+      'platform_fee',
+    },
+    'transaction_items': {
+      'id',
+      'transaction_id',
+      'product_id',
+      'product_name',
+      'price',
+      'cost_price',
+      'qty',
+    },
+    'users': {
+      'id',
+      'username',
+      'password_salt',
+      'password_hash',
+      'role',
+    },
+    'app_settings': {'setting_key', 'setting_value'},
+  };
+
+  Future<File> createBackupFile() async {
+    final data = await DBHelper.instance.exportBackupData();
+    final payload = <String, Object?>{
+      'format': _format,
+      'formatVersion': _formatVersion,
+      'databaseVersion': DBHelper.databaseVersion,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'data': data,
+    };
+    final document = <String, Object?>{
+      ...payload,
+      'checksum': _checksum(payload),
+    };
+    final contents = jsonEncode(document);
+    final tempDirectory = await getTemporaryDirectory();
+    final timestamp = DateTime.now()
+        .toUtc()
+        .toIso8601String()
+        .replaceAll(RegExp(r'[:.]'), '-');
+    final file = File(
+      path.join(tempDirectory.path, 'pos_backup_$timestamp.$backupExtension'),
+    );
+    await file.writeAsString(contents, encoding: utf8, flush: true);
+
+    if (await file.length() > _maxBackupBytes) {
+      await file.delete();
+      throw StateError(
+        'Ukuran backup melebihi batas 100 MB. Kurangi ukuran foto produk lalu coba lagi.',
+      );
+    }
+    return file;
+  }
+
+  Future<void> restoreBackupFile(File file) async {
+    if (!await file.exists()) {
+      throw const FormatException('File backup tidak ditemukan.');
+    }
+    if (await file.length() > _maxBackupBytes) {
+      throw const FormatException(
+        'Ukuran file backup melebihi batas 100 MB.',
+      );
+    }
+
+    final data = decodeBackupDocument(
+      await file.readAsString(encoding: utf8),
+    );
+    await DBHelper.instance.restoreBackupData(data);
+  }
+
+  static Map<String, List<Map<String, Object?>>> decodeBackupDocument(
+    String contents,
+  ) {
+    final decoded = jsonDecode(contents);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Format file backup tidak dikenali.');
+    }
+
+    const documentKeys = {
+      'format',
+      'formatVersion',
+      'databaseVersion',
+      'createdAt',
+      'data',
+      'checksum',
+    };
+    if (decoded.keys.toSet().difference(documentKeys).isNotEmpty ||
+        decoded.keys.toSet().length != documentKeys.length ||
+        decoded['format'] != _format ||
+        decoded['formatVersion'] != _formatVersion ||
+        decoded['databaseVersion'] != DBHelper.databaseVersion ||
+        decoded['createdAt'] is! String ||
+        DateTime.tryParse(decoded['createdAt'] as String) == null ||
+        decoded['checksum'] is! String) {
+      throw const FormatException(
+        'File backup bukan dari versi aplikasi yang didukung.',
+      );
+    }
+
+    final payload = <String, Object?>{
+      'format': decoded['format'],
+      'formatVersion': decoded['formatVersion'],
+      'databaseVersion': decoded['databaseVersion'],
+      'createdAt': decoded['createdAt'],
+      'data': decoded['data'],
+    };
+    if (decoded['checksum'] != _checksum(payload)) {
+      throw const FormatException(
+        'File backup rusak atau telah berubah. Data lokal tidak diubah.',
+      );
+    }
+
+    final rawData = decoded['data'];
+    if (rawData is! Map<String, dynamic> ||
+        rawData.keys.toSet().difference(_columns.keys.toSet()).isNotEmpty ||
+        rawData.keys.toSet().length != _columns.length) {
+      throw const FormatException('Struktur data backup tidak lengkap.');
+    }
+
+    final data = <String, List<Map<String, Object?>>>{};
+    for (final entry in _columns.entries) {
+      final rawRows = rawData[entry.key];
+      if (rawRows is! List) {
+        throw FormatException('Data tabel ${entry.key} tidak valid.');
+      }
+      final rows = <Map<String, Object?>>[];
+      for (final rawRow in rawRows) {
+        if (rawRow is! Map<String, dynamic> ||
+            rawRow.keys.toSet().difference(entry.value).isNotEmpty ||
+            rawRow.keys.toSet().length != entry.value.length) {
+          throw FormatException('Kolom tabel ${entry.key} tidak cocok.');
+        }
+        final row = Map<String, Object?>.from(rawRow);
+        _validateRow(entry.key, row);
+        rows.add(row);
+      }
+      data[entry.key] = rows;
+    }
+
+    final transactionIds =
+        data['transactions']!.map((row) => row['id']).toSet();
+    if (data['transaction_items']!
+        .any((row) => !transactionIds.contains(row['transaction_id']))) {
+      throw const FormatException(
+        'Item transaksi tidak terhubung ke transaksi yang valid.',
+      );
+    }
+    if (!data['users']!.any((row) => row['role'] == 'admin')) {
+      throw const FormatException(
+        'Backup tidak memiliki akun admin yang valid.',
+      );
+    }
+    return data;
+  }
+
+  static void _validateRow(String table, Map<String, Object?> row) {
+    bool stringValue(String key) => row[key] is String;
+    bool numberValue(String key) =>
+        row[key] is num && (row[key]! as num).isFinite;
+    bool nullableNumberValue(String key) =>
+        row[key] == null || numberValue(key);
+
+    final valid = switch (table) {
+      'products' => stringValue('id') &&
+          stringValue('name') &&
+          stringValue('sku') &&
+          stringValue('category') &&
+          stringValue('images') &&
+          nullableNumberValue('cost_price') &&
+          numberValue('price') &&
+          row['stock'] is int,
+      'transactions' => stringValue('id') &&
+          stringValue('date') &&
+          DateTime.tryParse(row['date']! as String) != null &&
+          const {'store', 'gojek', 'shopee', 'grab'}
+              .contains(row['sales_channel']) &&
+          numberValue('total') &&
+          numberValue('amount_paid') &&
+          numberValue('change_due') &&
+          numberValue('commission_rate') &&
+          numberValue('platform_fee'),
+      'transaction_items' => row['id'] is int &&
+          stringValue('transaction_id') &&
+          stringValue('product_id') &&
+          stringValue('product_name') &&
+          numberValue('price') &&
+          nullableNumberValue('cost_price') &&
+          row['qty'] is int,
+      'users' => stringValue('id') &&
+          stringValue('username') &&
+          stringValue('password_salt') &&
+          stringValue('password_hash') &&
+          const {'admin', 'cashier'}.contains(row['role']),
+      'app_settings' =>
+        stringValue('setting_key') && stringValue('setting_value'),
+      _ => false,
+    };
+    if (!valid) {
+      throw FormatException('Isi data tabel $table tidak valid.');
+    }
+    if (table == 'products') {
+      final images = jsonDecode(row['images']! as String);
+      if (images is! List || images.any((image) => image is! String)) {
+        throw const FormatException('Daftar foto produk pada backup rusak.');
+      }
+    }
+  }
+
+  static String _checksum(Map<String, Object?> payload) =>
+      sha256.convert(utf8.encode(jsonEncode(payload))).toString();
+}

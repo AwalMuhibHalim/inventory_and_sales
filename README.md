@@ -6,8 +6,21 @@ Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 - **Penjualan** — pilih produk, masukkan ke keranjang, checkout, stok otomatis berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
 - **Riwayat Transaksi** — daftar transaksi yang sudah terjadi beserta detail item.
+- **Tampilan & stok** — ukuran teks aplikasi dapat diatur; batas peringatan stok menipis dapat diubah dari dashboard.
 
 Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi tetap berfungsi tanpa koneksi internet/backend.
+
+### Backup dan pemindahan perangkat
+
+Admin dapat membuat file backup lengkap (`.posbackup`) dari dashboard dan
+membagikannya melalui menu berbagi perangkat, misalnya ke perangkat lain atau
+penyimpanan cloud. Pada perangkat baru, backup juga dapat dipulihkan langsung
+dari halaman setup akun; pada perangkat yang sudah digunakan, buka
+**Backup & Restore** dari dashboard. Backup mencakup produk dan foto, stok,
+transaksi beserta item, akun pengguna, serta pengaturan. Restore mengganti
+seluruh data lokal dan memerlukan backup dari versi skema aplikasi yang sama;
+akun dari backup dipakai untuk masuk kembali. File backup tidak dienkripsi dan
+memuat data sensitif, jadi bagikan hanya melalui saluran tepercaya.
 
 ## Struktur Proyek
 
@@ -18,13 +31,15 @@ lib/
 │   ├── product.dart               # Model produk
 │   └── transaction.dart           # Model transaksi & item transaksi
 ├── services/
-│   └── db_helper.dart             # Helper SQLite (CRUD produk & transaksi)
+│   ├── db_helper.dart             # Helper SQLite (CRUD produk & transaksi)
+│   └── backup_restore_service.dart # Ekspor dan pemulihan data lokal
 ├── providers/
 │   ├── inventory_provider.dart    # State management modul inventory
 │   └── cart_provider.dart         # State management keranjang & checkout
 ├── screens/
 │   ├── home_screen.dart           # Bottom navigation utama
 │   ├── dashboard_screen.dart
+│   ├── backup_restore_screen.dart # Berbagi dan memulihkan backup antarperangkat
 │   ├── inventory_screen.dart
 │   ├── product_form_screen.dart   # Form tambah/edit produk
 │   ├── sales_screen.dart          # Pilih produk untuk dijual

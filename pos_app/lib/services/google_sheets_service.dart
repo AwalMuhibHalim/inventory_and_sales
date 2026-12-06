@@ -98,8 +98,18 @@ class GoogleSheetsService {
       if (name.isEmpty || sku.isEmpty) continue;
       final idRaw = (raw['id'] ?? '').toString().trim();
       final price = double.tryParse((raw['price'] ?? '0').toString()) ?? 0;
+      final rawCostPrice = raw['cost_price'];
+      final costPrice = rawCostPrice == null ||
+              rawCostPrice.toString().trim().isEmpty
+          ? null
+          : double.tryParse(rawCostPrice.toString());
       final stock = int.tryParse((raw['stock'] ?? '0').toString()) ??
           (double.tryParse((raw['stock'] ?? '0').toString())?.round() ?? 0);
+      if (rawCostPrice != null &&
+          rawCostPrice.toString().trim().isNotEmpty &&
+          (costPrice == null || !costPrice.isFinite || costPrice < 0)) {
+        throw FormatException('HPP produk "$name" tidak valid');
+      }
       result.add(Product(
         id: idRaw.isEmpty ? _uuid.v4() : idRaw,
         name: name,
@@ -107,6 +117,7 @@ class GoogleSheetsService {
         category: (raw['category'] ?? 'Umum').toString().trim().isEmpty
             ? 'Umum'
             : (raw['category'] ?? 'Umum').toString().trim(),
+        costPrice: costPrice,
         price: price < 0 ? 0 : price,
         stock: stock < 0 ? 0 : stock,
       ));
@@ -128,6 +139,7 @@ class GoogleSheetsService {
         'price': p.price,
         'stock': p.stock,
         'updated_at': DateTime.now().toIso8601String(),
+        'cost_price': p.costPrice,
       };
 
   Map<String, dynamic> _transactionToPayload(SaleTransaction tx) => {
@@ -136,11 +148,17 @@ class GoogleSheetsService {
         'total': tx.total,
         'amount_paid': tx.amountPaid,
         'change_due': tx.changeDue,
+        'sales_channel': tx.salesChannel.name,
+        'commission_rate': tx.commissionRate,
+        'platform_fee': tx.platformFee,
+        'net_total': tx.netTotal,
+        'cost_total': tx.costTotal,
         'items': tx.items
             .map((i) => {
                   'product_id': i.productId,
                   'product_name': i.productName,
                   'price': i.price,
+                  'cost_price': i.costPrice,
                   'qty': i.qty,
                   'subtotal': i.subtotal,
                 })
@@ -311,9 +329,9 @@ function doPost(e) {
 
     switch (payload.action) {
       case 'ping':
-        ensureSheet(ss, productsName, ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at']);
-        ensureSheet(ss, txName, ['id', 'date', 'total', 'amount_paid', 'change_due', 'items_summary']);
-        ensureSheet(ss, itemsName, ['transaction_id', 'date', 'product_id', 'product_name', 'price', 'qty', 'subtotal']);
+        ensureSheet(ss, productsName, ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at', 'cost_price']);
+        ensureSheet(ss, txName, ['id', 'date', 'total', 'amount_paid', 'change_due', 'items_summary', 'sales_channel', 'commission_rate', 'platform_fee', 'net_total', 'cost_total']);
+        ensureSheet(ss, itemsName, ['transaction_id', 'date', 'product_id', 'product_name', 'price', 'qty', 'subtotal', 'cost_price']);
         return jsonOut({ ok: true, spreadsheetName: ss.getName() });
 
       case 'upsert_product':
@@ -365,19 +383,36 @@ function ensureSheet(ss, name, headers) {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  } else {
+    const existingColumnCount = sheet.getLastColumn();
+    const actualHeaders = sheet
+      .getRange(1, 1, 1, Math.max(existingColumnCount, headers.length))
+      .getValues()[0]
+      .map(value => String(value).trim());
+    for (let i = 0; i < headers.length; i++) {
+      if (actualHeaders[i] === headers[i]) continue;
+      if (i >= existingColumnCount && !actualHeaders[i]) {
+        sheet.getRange(1, i + 1).setValue(headers[i]).setFontWeight('bold');
+        continue;
+      }
+      throw new Error(`Header tidak sesuai pada sheet "${name}". Kolom ${i + 1} harus "${headers[i]}"`);
+    }
   }
   return sheet;
 }
 
 function upsertProducts(ss, sheetName, products) {
-  const headers = ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at'];
+  const headers = ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at', 'cost_price'];
   const sheet = ensureSheet(ss, sheetName, headers);
   const idIndex = buildIdIndex(sheet);
   for (const p of products) {
     if (!p || !p.id) continue;
-    const row = [p.id, p.name || '', p.sku || '', p.category || '', Number(p.price || 0), Number(p.stock || 0), p.updated_at || new Date().toISOString()];
+    const row = [p.id, p.name || '', p.sku || '', p.category || '', Number(p.price || 0), Number(p.stock || 0), p.updated_at || new Date().toISOString(), p.cost_price == null ? '' : Number(p.cost_price)];
     const existingRow = idIndex[p.id];
     if (existingRow) {
+      if (p.cost_price == null) {
+        row[7] = sheet.getRange(existingRow, 8).getValue();
+      }
       sheet.getRange(existingRow, 1, 1, row.length).setValues([row]);
     } else {
       sheet.appendRow(row);
@@ -397,8 +432,8 @@ function deleteRowById(ss, sheetName, id) {
 }
 
 function upsertTransactions(ss, txName, itemsName, transactions) {
-  const txSheet = ensureSheet(ss, txName, ['id', 'date', 'total', 'amount_paid', 'change_due', 'items_summary']);
-  const itemSheet = ensureSheet(ss, itemsName, ['transaction_id', 'date', 'product_id', 'product_name', 'price', 'qty', 'subtotal']);
+  const txSheet = ensureSheet(ss, txName, ['id', 'date', 'total', 'amount_paid', 'change_due', 'items_summary', 'sales_channel', 'commission_rate', 'platform_fee', 'net_total', 'cost_total']);
+  const itemSheet = ensureSheet(ss, itemsName, ['transaction_id', 'date', 'product_id', 'product_name', 'price', 'qty', 'subtotal', 'cost_price']);
   const txIndex = buildIdIndex(txSheet);
   const existingItemTxIds = new Set();
   if (itemSheet.getLastRow() >= 2) {
@@ -410,7 +445,7 @@ function upsertTransactions(ss, txName, itemsName, transactions) {
     if (!tx || !tx.id) continue;
     const items = tx.items || [];
     const summary = items.map(i => `${i.product_name} x${i.qty}`).join(', ');
-    const txRow = [tx.id, tx.date || '', Number(tx.total || 0), Number(tx.amount_paid || 0), Number(tx.change_due || 0), summary];
+    const txRow = [tx.id, tx.date || '', Number(tx.total || 0), Number(tx.amount_paid || 0), Number(tx.change_due || 0), summary, tx.sales_channel || 'store', Number(tx.commission_rate || 0), Number(tx.platform_fee || 0), Number(tx.net_total || 0), tx.cost_total == null ? '' : Number(tx.cost_total)];
     const existingRow = txIndex[tx.id];
     if (existingRow) {
       txSheet.getRange(existingRow, 1, 1, txRow.length).setValues([txRow]);
@@ -420,7 +455,7 @@ function upsertTransactions(ss, txName, itemsName, transactions) {
     }
     if (!existingItemTxIds.has(String(tx.id))) {
       for (const it of items) {
-        itemSheet.appendRow([tx.id, tx.date || '', it.product_id || '', it.product_name || '', Number(it.price || 0), Number(it.qty || 0), Number(it.subtotal || 0)]);
+        itemSheet.appendRow([tx.id, tx.date || '', it.product_id || '', it.product_name || '', Number(it.price || 0), Number(it.qty || 0), Number(it.subtotal || 0), it.cost_price == null ? '' : Number(it.cost_price)]);
       }
       existingItemTxIds.add(String(tx.id));
     }
@@ -428,10 +463,10 @@ function upsertTransactions(ss, txName, itemsName, transactions) {
 }
 
 function readProducts(ss, sheetName) {
-  const sheet = ensureSheet(ss, sheetName, ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at']);
+  const sheet = ensureSheet(ss, sheetName, ['id', 'name', 'sku', 'category', 'price', 'stock', 'updated_at', 'cost_price']);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const values = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+  const values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
   return values.map(r => ({
     id: String(r[0] || ''),
     name: String(r[1] || ''),
@@ -439,6 +474,7 @@ function readProducts(ss, sheetName) {
     category: String(r[3] || ''),
     price: Number(r[4] || 0),
     stock: Number(r[5] || 0),
+    cost_price: r[7] === '' || r[7] == null ? null : Number(r[7]),
   }));
 }
 

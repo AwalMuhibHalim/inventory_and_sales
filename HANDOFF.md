@@ -46,7 +46,7 @@ Aplikasi tetap menjadikan **SQLite (`sqflite`)** sebagai penyimpanan utama agar 
 ### File yang Dimodifikasi (di `lib/` dan `pos_app/lib/`)
 
 1. **`services/db_helper.dart`**
-   * Menggunakan tabel `app_settings` yang sudah ada (versi database tetap `5`) untuk menyimpan key: `gsheet_enabled`, `gsheet_webhook_url`, `gsheet_secret_token`, `gsheet_products_sheet`, `gsheet_transactions_sheet`, `gsheet_items_sheet`, `gsheet_auto_sync`, `gsheet_last_sync_at`, `gsheet_last_sync_status`.
+   * Menggunakan tabel `app_settings` untuk menyimpan konfigurasi Google Sheets dan tarif komisi platform. Versi database sekarang `7`; lihat catatan migrasi di bagian fitur penjualan.
    * Menambahkan method: `getGoogleSheetsSettings`, `saveGoogleSheetsSettings`, `updateGoogleSheetsSyncStatus`, `getProductsByIds`, `upsertProductsFromSheet`.
 
 2. **`providers/inventory_provider.dart` & `providers/cart_provider.dart`**
@@ -64,13 +64,26 @@ Perubahan laporan terbaru sudah diterapkan pada kedua pohon sumber (`lib/` dan `
 
 * `screens/sales_report_screen.dart` menyediakan rentang **7 hari**, **30 hari**, **bulan ini**, **tahun ini**, dan **rentang tanggal khusus**.
 * Filter teks mencari ID transaksi atau nama produk. Filter periode dan teks yang sama diterapkan pada metrik, grafik, daftar transaksi, serta ekspor.
-* Daftar transaksi laporan dapat dibuka untuk melihat item, kuantitas, harga satuan, dan subtotal.
-* Tombol **Ekspor laporan PDF** menghasilkan PDF berisi periode/filter aktif, total penjualan, jumlah transaksi, unit terjual, target/pencapaiannya, dan rincian transaksi. `Printing.sharePdf` membuka lembar berbagi Android agar PDF dapat disimpan atau dibagikan.
-* `services/sales_report_pdf_service.dart` membangun PDF. Dependency `pdf` dan `printing` sudah ada di kedua `pubspec.yaml`, jadi perubahan ini tidak memerlukan dependency baru.
+* Metrik laporan memisahkan omzet bruto, komisi platform, pendapatan bersih, total HPP, estimasi laba, dan margin. Margin = laba estimasi ÷ pendapatan bersih × 100%.
+* Riwayat dan detail transaksi menunjukkan saluran penjualan, komisi, pendapatan bersih, serta laba/margin jika snapshot HPP tersedia.
+* Daftar transaksi laporan dapat dibuka untuk melihat ringkasan omzet/net/laba serta item, kuantitas, harga satuan, dan subtotal.
+* Tombol **Ekspor laporan PDF** memakai filter aktif dan menyertakan omzet, komisi, pendapatan bersih, HPP, laba/margin, jumlah transaksi, unit terjual, target/pencapaiannya, serta rincian transaksi. `Printing.sharePdf` membuka lembar berbagi Android.
+* `services/sales_report_pdf_service.dart` membangun PDF. Dependency `pdf` dan `printing` sudah ada di kedua `pubspec.yaml`.
 * `main.dart` menginisialisasi data tanggal `id_ID` sebelum `runApp`; format tanggal yang dipakai laporan bergantung pada inisialisasi ini.
 * `home_screen.dart` me-refresh laporan dan riwayat setelah checkout berhasil; riwayat juga memiliki pencarian serta tombol refresh.
 
-**Status verifikasi:** pemeriksaan diagnostik Dart untuk layar laporan dan service PDF pada kedua pohon sumber tidak menemukan error. APK dan ekspor PDF belum diuji pada Android. Runtime yang tersedia saat pemeriksaan sebelumnya adalah browser dan berhenti karena konfigurasi `sqflite` tidak tersedia di web; jangan menganggap hasil web tersebut sebagai verifikasi Android.
+**Status verifikasi terbaru:** pemeriksaan Dart tidak menemukan error pada kedua pohon sumber dan empat unit test perhitungan margin/format struk lulus. APK, migrasi pada perangkat Android, cetak Bluetooth/PDF, serta integrasi Apps Script belum diuji di perangkat nyata/emulator. Runtime web sebelumnya tidak dapat dipakai sebagai verifikasi SQLite Android.
+
+### HPP, penjualan platform, dan margin
+
+* Form produk meminta HPP/modal dan harga jual. Produk yang diimpor dari sheet lama tanpa HPP tetap dapat dibuka; HPP ditampilkan belum diisi sampai ditetapkan.
+* Kanal transaksi: toko, Gojek, Shopee, dan Grab. Pengaturan komisi disimpan per platform; tarif bisa disesuaikan di keranjang. Harga gross-up = `harga jual ÷ (1 − komisi/100)`; biaya komisi dibulatkan ke Rupiah dan transaksi platform tidak meminta pembayaran tunai.
+* Checkout menyimpan saluran, tarif komisi, biaya platform, harga jual saat transaksi, dan snapshot HPP per item; stok berkurang di transaksi SQLite yang sama.
+* `SaleTransaction.costTotal`, `estimatedProfit`, dan `marginPercentage` bersifat nullable bila HPP suatu item tidak diketahui. Data historis tanpa snapshot HPP sengaja tidak diberi margin palsu.
+* Migrasi SQLite versi **7** mengubah kolom HPP produk dan item transaksi agar nullable. Nilai HPP nol dari database versi 6 diperlakukan sebagai belum diketahui karena versi itu tidak bisa membedakan nilai nol yang disengaja dengan HPP yang tidak pernah diisi.
+* Google Sheets menyinkronkan HPP, kanal, komisi, biaya platform, pendapatan bersih, dan HPP item. Template Apps Script diperbarui dengan kolom baru yang ditambahkan di akhir sheet lama. Salin/deploy ulang template terbaru sebelum mengandalkan sinkronisasi; uji koneksi dan satu transaksi percobaan terlebih dahulu.
+* Komisi adalah tarif input manual, bukan verifikasi/pencairan settlement dari platform. Cocokkan tarif dan nilai bersih dengan laporan aktual platform.
+* Cetak Bluetooth/PDF default adalah format **pelanggan**: harga jual, jumlah, dan total saja (tanpa label omzet, komisi, HPP, laba, atau margin). Aksi **Cetak rincian kasir** memakai format internal terpisah yang menampilkan omzet, komisi/net untuk platform, HPP, laba, dan margin; jika HPP belum tersimpan, hasil internal menyatakannya belum tersedia.
 
 ---
 
@@ -146,3 +159,59 @@ Remote GitHub: `https://github.com/AwalMuhibHalim/inventory_and_sales.git` (bran
    * Jalankan aplikasi dari root proyek (`D:\project\inventory_and_sales`) karena itulah pohon sumber yang dipakai build Android.
    * Uji periode bawaan dan rentang khusus, pencarian berdasarkan ID/nama produk, serta pastikan metrik dan daftar transaksi berubah konsisten.
    * Uji tombol ekspor pada perangkat/emulator Android dan pastikan PDF memuat data sesuai filter aktif serta dapat disimpan/dibagikan.
+
+## 6. Backup dan Restore Antarperangkat
+
+Fitur pemindahan data satu kali tersedia sebagai backup/restore snapshot (bukan
+sinkronisasi dua arah berkelanjutan):
+
+* `screens/backup_restore_screen.dart` menyediakan aksi **Buat & bagikan backup**
+  melalui Android share sheet (`share_plus`) dan pemilihan file `.posbackup` /
+  `.json` untuk restore (`file_picker`).
+* Fitur dapat dibuka admin dari kartu dashboard **Backup & restore data**.
+  Instalasi baru juga dapat memulihkan backup dari halaman setup akun sebelum
+  membuat akun lokal.
+* `services/backup_restore_service.dart` mengekspor isi tabel secara konsisten
+  (`products`, `transactions`, `transaction_items`, `users`, `app_settings`),
+  termasuk foto produk yang disimpan sebagai base64 di kolom `images`.
+  Envelope backup mencatat versi format/skema dan checksum SHA-256; validasi
+  memeriksa versi, kolom, tipe data, item transaksi, akun admin, dan foto sebelum
+  restore.
+* `DBHelper.restoreBackupData` mengosongkan dan mengisi ulang tabel dalam satu
+  transaksi SQLite. Jika insert gagal, transaksi dibatalkan dan data lokal lama
+  tetap utuh. Setelah restore dari dashboard, provider dimuat ulang dan sesi
+  diputus agar kasir/admin masuk menggunakan akun pada backup.
+* Backup hanya kompatibel dengan database schema version **7** dan dibatasi
+  **100 MB**. Jika schema aplikasi berubah, perbarui validator/format dan tes
+  backup bersamaan dengan migrasi database.
+* File backup berupa JSON yang **tidak dienkripsi**. Isinya termasuk hash
+  kredensial pengguna dan secret token Google Sheets; checksum mendeteksi
+  kerusakan tak sengaja, bukan membuktikan keaslian file. Kirim/simpan hanya
+  lewat saluran tepercaya.
+* Dependency `share_plus: ^12.0.2` tercatat di kedua `pubspec.yaml`; root lockfile
+  diperbarui dan `flutter pub get` sudah dijalankan untuk salinan `pos_app/`.
+  Source utama serta mirror `pos_app/lib/` memuat implementasi yang sama.
+* Tes `test/services/backup_restore_service_test.dart` mencakup dokumen valid,
+  checksum rusak, versi skema, row invalid, admin hilang, dan item transaksi
+  terlepas. Tes Flutter pada sesi ini lulus (9 tes) dan analisis terarah pada
+  kedua pohon kode tidak menemukan error. Build APK serta transfer/restore
+  langsung antarperangkat belum diuji.
+
+## 7. Navigasi, Ukuran Teks, dan Peringatan Stok
+
+* `HomeScreen` kini menampilkan lima tujuan utama untuk admin (Dashboard,
+  Inventory, Penjualan, Riwayat, Laporan). Label hanya tampil untuk tab aktif
+  agar jarak pada bottom navigation lebih seimbang; untuk kasir, tiga label
+  tetap selalu tampil. Fitur akun admin/kasir tetap tersedia sebagai kartu
+  **Akun pengguna** pada dashboard, yang membuka `UserManagementScreen`.
+* Menu **Atur tampilan** di header memuat pilihan latar dan ukuran teks aplikasi
+  85–120%. Ukuran disimpan dengan key `home_font_scale` di `app_settings` dan
+  diterapkan lewat `TextScaler` yang tetap mengalikan skala aksesibilitas sistem.
+* Ambang stok menipis memakai key `low_stock_threshold` di `app_settings`;
+  default kompatibel adalah 5 unit, batas valid 0–9999. `InventoryProvider`
+  memuat nilai tersebut dan menjadi sumber tunggal untuk daftar peringatan
+  dashboard serta warna stok di `InventoryScreen`. Pengubahan nilai dari
+  dashboard langsung tersimpan dan memicu pembaruan kedua halaman.
+* Tidak ada migrasi database baru karena kedua pengaturan memakai tabel
+  `app_settings` yang sudah tersedia. Backup/restore yang menyalin seluruh
+  `app_settings` ikut membawa pengaturan ini ke perangkat lain.

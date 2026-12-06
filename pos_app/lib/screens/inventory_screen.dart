@@ -42,7 +42,10 @@ class InventoryScreen extends StatelessWidget {
                         itemCount: inventory.products.length,
                         itemBuilder: (context, index) {
                           final product = inventory.products[index];
-                          return _ProductTile(product: product);
+                          return _ProductTile(
+                            product: product,
+                            lowStockThreshold: inventory.lowStockThreshold,
+                          );
                         },
                       ),
           ),
@@ -64,12 +67,24 @@ class InventoryScreen extends StatelessWidget {
 
 class _ProductTile extends StatelessWidget {
   final Product product;
+  final int lowStockThreshold;
 
-  const _ProductTile({required this.product});
+  const _ProductTile({
+    required this.product,
+    required this.lowStockThreshold,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final lowStock = product.stock <= 5;
+    final lowStock = product.stock <= lowStockThreshold;
+    final grossMargin =
+        product.costPrice == null ? null : product.price - product.costPrice!;
+    final marginPercent =
+        grossMargin == null ? null : grossMargin / product.price * 100;
+    final hppSummary = product.costPrice == null
+        ? 'HPP belum diisi'
+        : 'HPP ${formatCurrency(product.costPrice!)} • Laba kotor ${formatCurrency(grossMargin!)}'
+            '${marginPercent == null ? '' : ' (${marginPercent.toStringAsFixed(1)}%)'}';
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -83,7 +98,11 @@ class _ProductTile extends StatelessWidget {
           ),
         ),
         title: Text(product.name),
-        subtitle: Text('${product.sku} • ${product.category}'),
+        subtitle: Text(
+          '${product.sku} • ${product.category}\n$hppSummary',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.end,

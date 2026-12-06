@@ -4,6 +4,7 @@ import '../models/transaction.dart';
 import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
 import '../services/thermal_printer_service.dart';
+import '../utils/receipt_formatter.dart';
 
 class TransactionDetailScreen extends StatelessWidget {
   final SaleTransaction transaction;
@@ -16,9 +17,35 @@ class TransactionDetailScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Detail Transaksi'),
         actions: [
-          IconButton(tooltip: 'Cetak Bluetooth termal', icon: const Icon(Icons.bluetooth), onPressed: () => _run(context, ThermalPrinterService.printTransaction)),
-          IconButton(tooltip: 'Cetak struk', icon: const Icon(Icons.print_outlined), onPressed: () => _run(context, ReceiptService.print)),
-          IconButton(tooltip: 'Bagikan PDF', icon: const Icon(Icons.share_outlined), onPressed: () => _run(context, ReceiptService.share)),
+          PopupMenuButton<ReceiptPrintMode>(
+            tooltip: 'Cetak Bluetooth',
+            icon: const Icon(Icons.bluetooth),
+            onSelected: (mode) => _run(
+              context,
+              (transaction) => ThermalPrinterService.printTransaction(
+                transaction,
+                mode: mode,
+              ),
+            ),
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: ReceiptPrintMode.customer,
+                child: Text('Struk pelanggan'),
+              ),
+              PopupMenuItem(
+                value: ReceiptPrintMode.internal,
+                child: Text('Rincian kasir (omzet, komisi, margin)'),
+              ),
+            ],
+          ),
+          IconButton(
+              tooltip: 'Cetak struk',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => _run(context, ReceiptService.print)),
+          IconButton(
+              tooltip: 'Bagikan PDF',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => _run(context, ReceiptService.share)),
         ],
       ),
       body: ListView(
@@ -28,6 +55,21 @@ class TransactionDetailScreen extends StatelessWidget {
             formatDate(transaction.date),
             style: TextStyle(color: Colors.grey.shade600),
           ),
+          const SizedBox(height: 8),
+          Text('Saluran penjualan: ${transaction.salesChannel.label}'),
+          _paymentLine('Omzet', transaction.total),
+          _paymentLine('Komisi platform', transaction.platformFee),
+          _paymentLine('Pendapatan bersih', transaction.netTotal),
+          if (transaction.costTotal != null)
+            _paymentLine('Total HPP', transaction.costTotal!),
+          if (transaction.estimatedProfit != null)
+            _paymentLine('Laba estimasi', transaction.estimatedProfit!),
+          if (transaction.marginPercentage != null)
+            _paymentLine(
+              'Margin estimasi',
+              transaction.marginPercentage!,
+              suffix: '%',
+            ),
           const Divider(height: 24),
           ...transaction.items.map(
             (item) => Padding(
@@ -61,7 +103,7 @@ class TransactionDetailScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Total',
+                'Total omzet',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               Text(
@@ -74,23 +116,34 @@ class TransactionDetailScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          _paymentLine('Dibayar', transaction.amountPaid),
-          _paymentLine('Kembalian', transaction.changeDue),
+          if (!transaction.salesChannel.isPlatform) ...[
+            _paymentLine('Dibayar', transaction.amountPaid),
+            _paymentLine('Kembalian', transaction.changeDue),
+          ],
         ],
       ),
     );
   }
 
-  Widget _paymentLine(String label, double amount) => Padding(
+  Widget _paymentLine(String label, double amount, {String suffix = ''}) =>
+      Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label), Text(formatCurrency(amount))]),
+        child:
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(label),
+          Text(
+              '${suffix == '%' ? amount.toStringAsFixed(1) : formatCurrency(amount)}$suffix')
+        ]),
       );
 
-  Future<void> _run(BuildContext context, Future<void> Function(SaleTransaction) action) async {
+  Future<void> _run(BuildContext context,
+      Future<void> Function(SaleTransaction) action) async {
     try {
       await action(transaction);
     } catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Struk gagal diproses: $error')));
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Struk gagal diproses: $error')));
     }
   }
 }

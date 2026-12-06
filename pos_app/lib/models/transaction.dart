@@ -1,13 +1,43 @@
+enum SalesChannel {
+  store('Toko'),
+  gojek('Gojek'),
+  shopee('Shopee'),
+  grab('Grab');
+
+  const SalesChannel(this.label);
+
+  final String label;
+
+  bool get isPlatform => this != SalesChannel.store;
+
+  static SalesChannel fromValue(Object? value) => values.firstWhere(
+        (channel) => channel.name == value,
+        orElse: () => SalesChannel.store,
+      );
+}
+
+double platformAdjustedUnitPrice(double basePrice, double commissionRate) {
+  if (!basePrice.isFinite ||
+      !commissionRate.isFinite ||
+      commissionRate < 0 ||
+      commissionRate >= 100) {
+    throw ArgumentError('Harga atau komisi platform tidak valid');
+  }
+  return (basePrice / (1 - commissionRate / 100)).roundToDouble();
+}
+
 class TransactionItem {
   final String productId;
   String productName;
   double price;
+  double? costPrice;
   final int qty;
 
   TransactionItem({
     required this.productId,
     required this.productName,
     required this.price,
+    this.costPrice,
     required this.qty,
   });
 
@@ -19,6 +49,7 @@ class TransactionItem {
       'product_id': productId,
       'product_name': productName,
       'price': price,
+      'cost_price': costPrice,
       'qty': qty,
     };
   }
@@ -28,6 +59,7 @@ class TransactionItem {
       productId: map['product_id'] as String,
       productName: map['product_name'] as String,
       price: (map['price'] as num).toDouble(),
+      costPrice: (map['cost_price'] as num?)?.toDouble(),
       qty: map['qty'] as int,
     );
   }
@@ -39,6 +71,9 @@ class SaleTransaction {
   double total;
   final double amountPaid;
   double changeDue;
+  final SalesChannel salesChannel;
+  final double commissionRate;
+  double platformFee;
   final List<TransactionItem> items;
 
   SaleTransaction({
@@ -47,8 +82,30 @@ class SaleTransaction {
     required this.total,
     this.amountPaid = 0,
     this.changeDue = 0,
+    this.salesChannel = SalesChannel.store,
+    this.commissionRate = 0,
+    this.platformFee = 0,
     required this.items,
   });
+
+  double get netTotal => total - platformFee;
+  double? get costTotal {
+    if (items.any((item) => item.costPrice == null)) return null;
+    return items.fold<double>(
+      0,
+      (sum, item) => sum + item.costPrice! * item.qty,
+    );
+  }
+
+  double? get estimatedProfit {
+    final cost = costTotal;
+    return cost == null ? null : netTotal - cost;
+  }
+
+  double? get marginPercentage {
+    final profit = estimatedProfit;
+    return profit == null || netTotal <= 0 ? null : profit / netTotal * 100;
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -57,6 +114,9 @@ class SaleTransaction {
       'total': total,
       'amount_paid': amountPaid,
       'change_due': changeDue,
+      'sales_channel': salesChannel.name,
+      'commission_rate': commissionRate,
+      'platform_fee': platformFee,
     };
   }
 
@@ -70,6 +130,9 @@ class SaleTransaction {
       total: (map['total'] as num).toDouble(),
       amountPaid: (map['amount_paid'] as num?)?.toDouble() ?? 0,
       changeDue: (map['change_due'] as num?)?.toDouble() ?? 0,
+      salesChannel: SalesChannel.fromValue(map['sales_channel']),
+      commissionRate: (map['commission_rate'] as num?)?.toDouble() ?? 0,
+      platformFee: (map['platform_fee'] as num?)?.toDouble() ?? 0,
       items: items,
     );
   }

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'providers/cart_provider.dart';
 import 'providers/auth_provider.dart';
+import 'providers/font_scale_provider.dart';
 import 'providers/inventory_provider.dart';
 import 'providers/sync_provider.dart';
 import 'screens/login_screen.dart';
@@ -24,6 +25,7 @@ class POSApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()..initialize()),
+        ChangeNotifierProvider(create: (_) => FontScaleProvider()),
         ChangeNotifierProvider(create: (_) => SyncProvider()..loadSettings()),
         ChangeNotifierProxyProvider<SyncProvider, InventoryProvider>(
           create: (_) => InventoryProvider()..loadProducts(),
@@ -65,6 +67,16 @@ class POSApp extends StatelessWidget {
           filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14))),
           navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: Color(0xFFD9EEE8), elevation: 4),
         ),
+        builder: (context, child) {
+          final mediaQuery = MediaQuery.of(context);
+          final fontScale = context.watch<FontScaleProvider>().scale;
+          return MediaQuery(
+            data: mediaQuery.copyWith(
+              textScaler: UserTextScaler(mediaQuery.textScaler, fontScale),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: const AuthGate(),
       ),
     );

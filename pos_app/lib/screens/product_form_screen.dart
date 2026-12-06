@@ -23,6 +23,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _skuCtrl;
   late final TextEditingController _categoryCtrl;
+  late final TextEditingController _costPriceCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _stockCtrl;
   final List<String> _images = [];
@@ -38,6 +39,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _nameCtrl = TextEditingController(text: p?.name ?? '');
     _skuCtrl = TextEditingController(text: p?.sku ?? '');
     _categoryCtrl = TextEditingController(text: p?.category ?? '');
+    _costPriceCtrl = TextEditingController(
+      text: p?.costPrice?.toStringAsFixed(0) ?? '',
+    );
     _priceCtrl = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
     _stockCtrl = TextEditingController(text: p != null ? p.stock.toString() : '');
   }
@@ -47,6 +51,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _nameCtrl.dispose();
     _skuCtrl.dispose();
     _categoryCtrl.dispose();
+    _costPriceCtrl.dispose();
     _priceCtrl.dispose();
     _stockCtrl.dispose();
     super.dispose();
@@ -59,6 +64,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final name = _nameCtrl.text.trim();
     final sku = _skuCtrl.text.trim();
     final category = _categoryCtrl.text.trim();
+    final costPrice =
+        double.parse(_costPriceCtrl.text.trim().replaceAll(',', '.'));
     final price = double.parse(_priceCtrl.text.trim().replaceAll(',', '.'));
     final stock = int.parse(_stockCtrl.text.trim());
 
@@ -68,6 +75,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         name: name,
         sku: sku,
         category: category,
+        costPrice: costPrice,
         price: price,
         stock: stock,
         images: List.unmodifiable(_images),
@@ -78,6 +86,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         name: name,
         sku: sku,
         category: category,
+        costPrice: costPrice,
         price: price,
         stock: stock,
         images: List.unmodifiable(_images),
@@ -203,9 +212,27 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              controller: _costPriceCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Harga HPP / Modal',
+                prefixText: 'Rp ',
+              ),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return 'Wajib diisi';
+                final value = double.tryParse(v.trim().replaceAll(',', '.'));
+                if (value == null || !value.isFinite || value < 0) {
+                  return 'HPP harus angka nol atau lebih';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
               controller: _priceCtrl,
               decoration: const InputDecoration(
-                labelText: 'Harga (Rp)',
+                labelText: 'Harga Jual (Rp)',
                 prefixText: 'Rp ',
               ),
               keyboardType: TextInputType.number,

@@ -249,6 +249,21 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
             final previous =
                 _filterTransactions(all, previousStart, previousEnd);
             final revenue = selected.fold<double>(0, (sum, t) => sum + t.total);
+            final platformFees =
+                selected.fold<double>(0, (sum, t) => sum + t.platformFee);
+            final netRevenue =
+                selected.fold<double>(0, (sum, t) => sum + t.netTotal);
+            final hasCompleteCost = selected.isNotEmpty &&
+                selected.every((transaction) => transaction.costTotal != null);
+            final costTotal = hasCompleteCost
+                ? selected.fold<double>(
+                    0, (sum, transaction) => sum + transaction.costTotal!)
+                : null;
+            final estimatedProfit =
+                costTotal == null ? null : netRevenue - costTotal;
+            final marginPercentage = estimatedProfit == null || netRevenue <= 0
+                ? null
+                : estimatedProfit / netRevenue * 100;
             final priorRevenue =
                 previous.fold<double>(0, (sum, t) => sum + t.total);
             final units = selected.fold<int>(
@@ -335,7 +350,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                 Row(children: [
                   Expanded(
                       child: _MetricCard(
-                          label: 'Penjualan',
+                          label: 'Omzet',
                           value: formatCurrency(revenue),
                           icon: Icons.payments_outlined)),
                   const SizedBox(width: 8),
@@ -351,6 +366,50 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                           value: '$units',
                           icon: Icons.shopping_bag_outlined)),
                 ]),
+                const SizedBox(height: 16),
+                Row(children: [
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Komisi platform',
+                          value: formatCurrency(platformFees),
+                          icon: Icons.percent_outlined)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Pendapatan bersih',
+                          value: formatCurrency(netRevenue),
+                          icon: Icons.account_balance_wallet_outlined)),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Total HPP',
+                          value: selected.isEmpty
+                              ? '—'
+                              : costTotal == null
+                                  ? 'Belum lengkap'
+                                  : formatCurrency(costTotal),
+                          icon: Icons.inventory_2_outlined)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: _MetricCard(
+                          label: 'Laba • Margin',
+                          value: selected.isEmpty
+                              ? '—'
+                              : estimatedProfit == null
+                                  ? 'Tidak tersedia'
+                                  : '${formatCurrency(estimatedProfit)} • ${marginPercentage?.toStringAsFixed(1) ?? '—'}%',
+                          icon: Icons.trending_up)),
+                ]),
+                if (costTotal == null && selected.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Margin belum lengkap karena sebagian transaksi tidak memiliki HPP tersimpan.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 Card(
                     child: Padding(
@@ -438,22 +497,54 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                           ],
                         ),
                         subtitle: Text(
-                          'ID: ${transaction.id} • ${transaction.items.length} jenis produk',
+                          'ID: ${transaction.id} • ${transaction.salesChannel.label} • ${transaction.items.length} jenis produk',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        children: transaction.items
-                            .map(
-                              (item) => ListTile(
-                                dense: true,
-                                title: Text(item.productName),
-                                subtitle: Text(
-                                  '${item.qty} x ${formatCurrency(item.price)}',
-                                ),
-                                trailing: Text(formatCurrency(item.subtotal)),
+                        children: [
+                          ListTile(
+                            dense: true,
+                            title: const Text('Omzet'),
+                            trailing: Text(formatCurrency(transaction.total)),
+                          ),
+                          ListTile(
+                            dense: true,
+                            title: const Text('Komisi platform'),
+                            trailing:
+                                Text(formatCurrency(transaction.platformFee)),
+                          ),
+                          ListTile(
+                            dense: true,
+                            title: const Text('Pendapatan bersih'),
+                            trailing: Text(formatCurrency(transaction.netTotal)),
+                          ),
+                          ListTile(
+                            dense: true,
+                            title: const Text('Laba • Margin'),
+                            subtitle: transaction.estimatedProfit == null
+                                ? const Text('HPP transaksi belum tersedia')
+                                : null,
+                            trailing: transaction.marginPercentage == null
+                                ? Text(
+                                    transaction.estimatedProfit == null
+                                        ? '—'
+                                        : '${formatCurrency(transaction.estimatedProfit!)} • —',
+                                  )
+                                : Text(
+                                    '${formatCurrency(transaction.estimatedProfit!)} • ${transaction.marginPercentage!.toStringAsFixed(1)}%',
+                                  ),
+                          ),
+                          ...transaction.items.map(
+                            (item) => ListTile(
+                              dense: true,
+                              title: Text(item.productName),
+                              subtitle: Text(
+                                '${item.qty} x ${formatCurrency(item.price)}',
                               ),
-                            )
-                            .toList(),
+                              trailing: Text(formatCurrency(item.subtotal)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -544,7 +635,7 @@ class _MetricCard extends StatelessWidget {
           Icon(icon, color: Theme.of(context).colorScheme.primary),
           const SizedBox(height: 8),
           Text(value,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.bold)),
           Text(label, style: Theme.of(context).textTheme.bodySmall),

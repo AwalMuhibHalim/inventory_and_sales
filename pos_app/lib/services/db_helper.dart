@@ -6,6 +6,10 @@ import '../models/product.dart';
 import '../models/transaction.dart';
 
 class DBHelper {
+  static const databaseVersion = 7;
+  static const defaultLowStockThreshold = 5;
+  static const maxLowStockThreshold = 9999;
+
   DBHelper._internal();
   static final DBHelper instance = DBHelper._internal();
 
@@ -23,7 +27,7 @@ class DBHelper {
 
     return openDatabase(
       path,
-      version: 5,
+      version: databaseVersion,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE products (
@@ -31,6 +35,7 @@ class DBHelper {
             name TEXT NOT NULL,
             sku TEXT NOT NULL,
             category TEXT NOT NULL,
+            cost_price REAL,
             price REAL NOT NULL,
             stock INTEGER NOT NULL,
             images TEXT NOT NULL DEFAULT '[]'
@@ -43,7 +48,10 @@ class DBHelper {
             date TEXT NOT NULL,
             total REAL NOT NULL,
             amount_paid REAL NOT NULL DEFAULT 0,
-            change_due REAL NOT NULL DEFAULT 0
+            change_due REAL NOT NULL DEFAULT 0,
+            sales_channel TEXT NOT NULL DEFAULT 'store',
+            commission_rate REAL NOT NULL DEFAULT 0,
+            platform_fee REAL NOT NULL DEFAULT 0
           )
         ''');
 
@@ -54,27 +62,35 @@ class DBHelper {
             product_id TEXT NOT NULL,
             product_name TEXT NOT NULL,
             price REAL NOT NULL,
+            cost_price REAL,
             qty INTEGER NOT NULL,
             FOREIGN KEY (transaction_id) REFERENCES transactions (id)
           )
         ''');
-        await db.execute('CREATE UNIQUE INDEX idx_products_sku ON products(LOWER(sku))');
+        await db.execute(
+            'CREATE UNIQUE INDEX idx_products_sku ON products(LOWER(sku))');
         await db.execute('''CREATE TABLE users (
           id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
           password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
           role TEXT NOT NULL CHECK(role IN ('admin', 'cashier'))
         )''');
-        await db.execute('CREATE UNIQUE INDEX idx_users_username ON users(LOWER(username))');
-        await db.execute('CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+        await db.execute(
+            'CREATE UNIQUE INDEX idx_users_username ON users(LOWER(username))');
+        await db.execute(
+            'CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
-          await db.execute('ALTER TABLE transactions ADD COLUMN amount_paid REAL NOT NULL DEFAULT 0');
-          await db.execute('ALTER TABLE transactions ADD COLUMN change_due REAL NOT NULL DEFAULT 0');
-          await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_sku ON products(LOWER(sku))');
+          await db.execute(
+              'ALTER TABLE transactions ADD COLUMN amount_paid REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE transactions ADD COLUMN change_due REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'CREATE UNIQUE INDEX IF NOT EXISTS idx_products_sku ON products(LOWER(sku))');
         }
         if (oldVersion < 3) {
-          await db.execute("ALTER TABLE products ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
+          await db.execute(
+              "ALTER TABLE products ADD COLUMN images TEXT NOT NULL DEFAULT '[]'");
         }
         if (oldVersion < 4) {
           await db.execute('''CREATE TABLE users (
@@ -82,10 +98,74 @@ class DBHelper {
             password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('admin', 'cashier'))
           )''');
-          await db.execute('CREATE UNIQUE INDEX idx_users_username ON users(LOWER(username))');
+          await db.execute(
+              'CREATE UNIQUE INDEX idx_users_username ON users(LOWER(username))');
         }
         if (oldVersion < 5) {
-          await db.execute('CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+          await db.execute(
+              'CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+        }
+        if (oldVersion < 6) {
+          await db.execute('ALTER TABLE products ADD COLUMN cost_price REAL');
+          await db.execute(
+              "ALTER TABLE transactions ADD COLUMN sales_channel TEXT NOT NULL DEFAULT 'store'");
+          await db.execute(
+              'ALTER TABLE transactions ADD COLUMN commission_rate REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE transactions ADD COLUMN platform_fee REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE transaction_items ADD COLUMN cost_price REAL');
+        }
+        if (oldVersion < 7) {
+          await db.execute('DROP INDEX IF EXISTS idx_products_sku');
+          await db.execute('ALTER TABLE products RENAME TO products_v6');
+          await db.execute('''
+            CREATE TABLE products (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              sku TEXT NOT NULL,
+              category TEXT NOT NULL,
+              cost_price REAL,
+              price REAL NOT NULL,
+              stock INTEGER NOT NULL,
+              images TEXT NOT NULL DEFAULT '[]'
+            )
+          ''');
+          await db.execute('''
+            INSERT INTO products
+              (id, name, sku, category, cost_price, price, stock, images)
+            SELECT id, name, sku, category,
+              CASE WHEN $oldVersion >= 6 AND cost_price = 0 THEN NULL ELSE cost_price END,
+              price, stock, images
+            FROM products_v6
+          ''');
+          await db.execute('DROP TABLE products_v6');
+          await db.execute(
+              'CREATE UNIQUE INDEX idx_products_sku ON products(LOWER(sku))');
+
+          await db.execute(
+              'ALTER TABLE transaction_items RENAME TO transaction_items_v6');
+          await db.execute('''
+            CREATE TABLE transaction_items (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              transaction_id TEXT NOT NULL,
+              product_id TEXT NOT NULL,
+              product_name TEXT NOT NULL,
+              price REAL NOT NULL,
+              cost_price REAL,
+              qty INTEGER NOT NULL,
+              FOREIGN KEY (transaction_id) REFERENCES transactions (id)
+            )
+          ''');
+          await db.execute('''
+            INSERT INTO transaction_items
+              (id, transaction_id, product_id, product_name, price, cost_price, qty)
+            SELECT id, transaction_id, product_id, product_name, price,
+              CASE WHEN $oldVersion >= 6 AND cost_price = 0 THEN NULL ELSE cost_price END,
+              qty
+            FROM transaction_items_v6
+          ''');
+          await db.execute('DROP TABLE transaction_items_v6');
         }
       },
     );
@@ -110,7 +190,13 @@ class DBHelper {
 
   Future<bool> skuExists(String sku, {String? excludingId}) async {
     final db = await database;
-    final rows = await db.query('products', columns: ['id'], where: 'LOWER(sku) = LOWER(?)${excludingId == null ? '' : ' AND id != ?'}', whereArgs: excludingId == null ? [sku.trim()] : [sku.trim(), excludingId], limit: 1);
+    final rows = await db.query('products',
+        columns: ['id'],
+        where:
+            'LOWER(sku) = LOWER(?)${excludingId == null ? '' : ' AND id != ?'}',
+        whereArgs:
+            excludingId == null ? [sku.trim()] : [sku.trim(), excludingId],
+        limit: 1);
     return rows.isNotEmpty;
   }
 
@@ -140,25 +226,69 @@ class DBHelper {
   // ---------------- TRANSACTIONS (PENJUALAN) ----------------
 
   Future<void> insertTransaction(SaleTransaction transaction) async {
+    if (!transaction.amountPaid.isFinite) {
+      throw StateError('Nominal pembayaran tidak valid');
+    }
+    if (!transaction.commissionRate.isFinite ||
+        transaction.commissionRate < 0 ||
+        transaction.commissionRate >= 100 ||
+        (!transaction.salesChannel.isPlatform &&
+            transaction.commissionRate != 0)) {
+      throw StateError('Persentase komisi platform tidak valid');
+    }
+
     final db = await database;
     await db.transaction((txn) async {
       await txn.insert('transactions', transaction.toMap());
       for (final item in transaction.items) {
-        final rows = await txn.query('products', where: 'id = ?', whereArgs: [item.productId], limit: 1);
-        if (rows.isEmpty) throw Exception('Produk ${item.productName} tidak lagi tersedia');
+        final rows = await txn.query('products',
+            where: 'id = ?', whereArgs: [item.productId], limit: 1);
+        if (rows.isEmpty)
+          throw Exception('Produk ${item.productName} tidak lagi tersedia');
         final current = Product.fromMap(rows.first);
-        if (current.stock < item.qty) throw Exception('Stok ${current.name} tidak cukup (tersedia ${current.stock})');
-        item.price = current.price;
+        if (current.stock < item.qty)
+          throw Exception(
+              'Stok ${current.name} tidak cukup (tersedia ${current.stock})');
+        if (current.costPrice != null &&
+            (!current.costPrice!.isFinite || current.costPrice! < 0)) {
+          throw StateError('HPP produk ${current.name} tidak valid');
+        }
+        item.price = transaction.salesChannel.isPlatform
+            ? platformAdjustedUnitPrice(
+                current.price,
+                transaction.commissionRate,
+              )
+            : current.price;
+        item.costPrice = current.costPrice;
         item.productName = current.name;
         await txn.insert('transaction_items', item.toMap(transaction.id));
-        final changed = await txn.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?', [item.qty, item.productId, item.qty]);
-        if (changed != 1) throw Exception('Stok ${current.name} berubah. Muat ulang keranjang.');
+        final changed = await txn.rawUpdate(
+            'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+            [item.qty, item.productId, item.qty]);
+        if (changed != 1)
+          throw Exception(
+              'Stok ${current.name} berubah. Muat ulang keranjang.');
       }
-      final total = transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
-      if (transaction.amountPaid < total) throw Exception('Pembayaran kurang dari total transaksi');
+      final total =
+          transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
+      if (!total.isFinite) throw StateError('Total transaksi tidak valid');
+      if (transaction.amountPaid < total)
+        throw Exception('Pembayaran kurang dari total transaksi');
+      if (transaction.salesChannel.isPlatform &&
+          (transaction.amountPaid - total).abs() > 0.01) {
+        throw StateError(
+          'Harga keranjang berubah. Periksa kembali total penjualan platform.',
+        );
+      }
       transaction.total = total;
-      transaction.changeDue = transaction.amountPaid - total;
-      await txn.update('transactions', transaction.toMap(), where: 'id = ?', whereArgs: [transaction.id]);
+      transaction.platformFee = transaction.salesChannel.isPlatform
+          ? (total * transaction.commissionRate / 100).roundToDouble()
+          : 0;
+      transaction.changeDue = transaction.salesChannel.isPlatform
+          ? 0
+          : transaction.amountPaid - total;
+      await txn.update('transactions', transaction.toMap(),
+          where: 'id = ?', whereArgs: [transaction.id]);
     });
   }
 
@@ -181,24 +311,175 @@ class DBHelper {
 
   Future<double> getMonthlySalesTarget() async {
     final db = await database;
-    final rows = await db.query('app_settings', columns: ['setting_value'], where: 'setting_key = ?', whereArgs: ['monthly_sales_target'], limit: 1);
-    return rows.isEmpty ? 10000000 : double.tryParse(rows.first['setting_value']! as String) ?? 10000000;
+    final rows = await db.query('app_settings',
+        columns: ['setting_value'],
+        where: 'setting_key = ?',
+        whereArgs: ['monthly_sales_target'],
+        limit: 1);
+    return rows.isEmpty
+        ? 10000000
+        : double.tryParse(rows.first['setting_value']! as String) ?? 10000000;
   }
 
   Future<void> setMonthlySalesTarget(double target) async {
     final db = await database;
-    await db.insert('app_settings', {'setting_key': 'monthly_sales_target', 'setting_value': target.toStringAsFixed(0)}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+        'app_settings',
+        {
+          'setting_key': 'monthly_sales_target',
+          'setting_value': target.toStringAsFixed(0)
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<String?> getAppSetting(String key) async {
     final db = await database;
-    final rows = await db.query('app_settings', columns: ['setting_value'], where: 'setting_key = ?', whereArgs: [key], limit: 1);
+    final rows = await db.query('app_settings',
+        columns: ['setting_value'],
+        where: 'setting_key = ?',
+        whereArgs: [key],
+        limit: 1);
     return rows.isEmpty ? null : rows.first['setting_value'] as String?;
   }
 
   Future<void> setAppSetting(String key, String value) async {
     final db = await database;
-    await db.insert('app_settings', {'setting_key': key, 'setting_value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+        'app_settings', {'setting_key': key, 'setting_value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<int> getLowStockThreshold() async {
+    final stored = await getAppSetting('low_stock_threshold');
+    if (stored == null) return defaultLowStockThreshold;
+
+    final threshold = int.tryParse(stored);
+    if (threshold == null || threshold < 0 || threshold > maxLowStockThreshold) {
+      throw const FormatException(
+        'Pengaturan batas stok menipis tidak valid.',
+      );
+    }
+    return threshold;
+  }
+
+  Future<void> setLowStockThreshold(int threshold) async {
+    if (threshold < 0 || threshold > maxLowStockThreshold) {
+      throw ArgumentError.value(
+        threshold,
+        'threshold',
+        'Batas stok harus antara 0 dan $maxLowStockThreshold.',
+      );
+    }
+    await setAppSetting('low_stock_threshold', '$threshold');
+  }
+
+  Future<Map<String, List<Map<String, Object?>>>> exportBackupData() async {
+    final db = await database;
+    return db.transaction((txn) async {
+      return {
+        'products': await txn.query('products'),
+        'transactions': await txn.query('transactions'),
+        'transaction_items': await txn.query('transaction_items'),
+        'users': await txn.query('users'),
+        'app_settings': await txn.query('app_settings'),
+      };
+    });
+  }
+
+  Future<void> restoreBackupData(
+    Map<String, List<Map<String, Object?>>> data,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('transaction_items');
+      await txn.delete('transactions');
+      await txn.delete('products');
+      await txn.delete('users');
+      await txn.delete('app_settings');
+
+      final batch = txn.batch();
+      for (final table in const [
+        'products',
+        'transactions',
+        'transaction_items',
+        'users',
+        'app_settings',
+      ]) {
+        for (final row in data[table]!) {
+          batch.insert(table, row);
+        }
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  static const _platformChannels = [
+    SalesChannel.gojek,
+    SalesChannel.shopee,
+    SalesChannel.grab,
+  ];
+
+  Future<Map<SalesChannel, double>> getPlatformCommissionRates() async {
+    final db = await database;
+    final keys = _platformChannels
+        .map((channel) => 'platform_commission_${channel.name}')
+        .toList();
+    final placeholders = List.filled(keys.length, '?').join(', ');
+    final rows = await db.query(
+      'app_settings',
+      columns: ['setting_key', 'setting_value'],
+      where: 'setting_key IN ($placeholders)',
+      whereArgs: keys,
+    );
+    final stored = {
+      for (final row in rows)
+        row['setting_key']! as String: row['setting_value']! as String,
+    };
+    return {
+      for (final channel in _platformChannels)
+        channel: _parseCommissionRate(
+          stored['platform_commission_${channel.name}'],
+          channel,
+        ),
+    };
+  }
+
+  Future<void> savePlatformCommissionRates(
+    Map<SalesChannel, double> rates,
+  ) async {
+    for (final channel in _platformChannels) {
+      final rate = rates[channel];
+      if (rate == null || !rate.isFinite || rate < 0 || rate >= 100) {
+        throw ArgumentError(
+          'Komisi ${channel.label} harus minimal 0% dan kurang dari 100%',
+        );
+      }
+    }
+
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final channel in _platformChannels) {
+        await txn.insert(
+          'app_settings',
+          {
+            'setting_key': 'platform_commission_${channel.name}',
+            'setting_value': rates[channel]!.toString(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  double _parseCommissionRate(String? value, SalesChannel channel) {
+    if (value == null) return 0;
+    final rate = double.tryParse(value);
+    if (rate == null || !rate.isFinite || rate < 0 || rate >= 100) {
+      throw StateError(
+        'Pengaturan komisi ${channel.label} tidak valid; periksa pengaturan e-commerce.',
+      );
+    }
+    return rate;
   }
 
   // ---------------- GOOGLE SHEETS SETTINGS & SYNC ----------------
@@ -224,7 +505,8 @@ class DBHelper {
       whereArgs: _gsheetKeys,
     );
     final map = {
-      for (final r in rows) r['setting_key']! as String: r['setting_value']! as String,
+      for (final r in rows)
+        r['setting_key']! as String: r['setting_value']! as String,
     };
     String nonEmptyOr(String key, String fallback) {
       final v = map[key]?.trim() ?? '';
@@ -237,10 +519,13 @@ class DBHelper {
       webhookUrl: map['gsheet_webhook_url'] ?? '',
       secretToken: map['gsheet_secret_token'] ?? '',
       productsSheetName: nonEmptyOr('gsheet_products_sheet', 'Products'),
-      transactionsSheetName: nonEmptyOr('gsheet_transactions_sheet', 'Transactions'),
+      transactionsSheetName:
+          nonEmptyOr('gsheet_transactions_sheet', 'Transactions'),
       itemsSheetName: nonEmptyOr('gsheet_items_sheet', 'TransactionItems'),
       autoSync: map['gsheet_auto_sync'] != 'false',
-      lastSyncAt: lastSyncRaw == null || lastSyncRaw.isEmpty ? null : DateTime.tryParse(lastSyncRaw),
+      lastSyncAt: lastSyncRaw == null || lastSyncRaw.isEmpty
+          ? null
+          : DateTime.tryParse(lastSyncRaw),
       lastSyncStatus: map['gsheet_last_sync_status'],
     );
   }
@@ -251,9 +536,15 @@ class DBHelper {
       'gsheet_enabled': settings.enabled.toString(),
       'gsheet_webhook_url': settings.webhookUrl.trim(),
       'gsheet_secret_token': settings.secretToken.trim(),
-      'gsheet_products_sheet': settings.productsSheetName.trim().isEmpty ? 'Products' : settings.productsSheetName.trim(),
-      'gsheet_transactions_sheet': settings.transactionsSheetName.trim().isEmpty ? 'Transactions' : settings.transactionsSheetName.trim(),
-      'gsheet_items_sheet': settings.itemsSheetName.trim().isEmpty ? 'TransactionItems' : settings.itemsSheetName.trim(),
+      'gsheet_products_sheet': settings.productsSheetName.trim().isEmpty
+          ? 'Products'
+          : settings.productsSheetName.trim(),
+      'gsheet_transactions_sheet': settings.transactionsSheetName.trim().isEmpty
+          ? 'Transactions'
+          : settings.transactionsSheetName.trim(),
+      'gsheet_items_sheet': settings.itemsSheetName.trim().isEmpty
+          ? 'TransactionItems'
+          : settings.itemsSheetName.trim(),
       'gsheet_auto_sync': settings.autoSync.toString(),
     };
     await db.transaction((txn) async {
@@ -275,7 +566,10 @@ class DBHelper {
     await db.transaction((txn) async {
       await txn.insert(
         'app_settings',
-        {'setting_key': 'gsheet_last_sync_at', 'setting_value': syncAt.toIso8601String()},
+        {
+          'setting_key': 'gsheet_last_sync_at',
+          'setting_value': syncAt.toIso8601String()
+        },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       await txn.insert(
@@ -290,7 +584,8 @@ class DBHelper {
     if (ids.isEmpty) return [];
     final db = await database;
     final placeholders = List.filled(ids.length, '?').join(', ');
-    final maps = await db.query('products', where: 'id IN ($placeholders)', whereArgs: ids);
+    final maps = await db.query('products',
+        where: 'id IN ($placeholders)', whereArgs: ids);
     return maps.map((m) => Product.fromMap(m)).toList();
   }
 
@@ -300,31 +595,41 @@ class DBHelper {
     var affected = 0;
     await db.transaction((txn) async {
       for (final incoming in products) {
-        final byId = await txn.query('products', where: 'id = ?', whereArgs: [incoming.id], limit: 1);
+        final byId = await txn.query('products',
+            where: 'id = ?', whereArgs: [incoming.id], limit: 1);
         if (byId.isNotEmpty) {
           final existing = Product.fromMap(byId.first);
           final updated = incoming.copyWith(
-            images: incoming.images.isNotEmpty ? incoming.images : existing.images,
+            images:
+                incoming.images.isNotEmpty ? incoming.images : existing.images,
+            costPrice: incoming.costPrice ?? existing.costPrice,
           );
-          await txn.update('products', updated.toMap(), where: 'id = ?', whereArgs: [existing.id]);
+          await txn.update('products', updated.toMap(),
+              where: 'id = ?', whereArgs: [existing.id]);
           affected++;
           continue;
         }
-        final bySku = await txn.query('products', where: 'LOWER(sku) = LOWER(?)', whereArgs: [incoming.sku.trim()], limit: 1);
+        final bySku = await txn.query('products',
+            where: 'LOWER(sku) = LOWER(?)',
+            whereArgs: [incoming.sku.trim()],
+            limit: 1);
         if (bySku.isNotEmpty) {
           final existing = Product.fromMap(bySku.first);
           final updated = existing.copyWith(
             name: incoming.name,
             sku: incoming.sku,
             category: incoming.category,
+            costPrice: incoming.costPrice ?? existing.costPrice,
             price: incoming.price,
             stock: incoming.stock,
           );
-          await txn.update('products', updated.toMap(), where: 'id = ?', whereArgs: [existing.id]);
+          await txn.update('products', updated.toMap(),
+              where: 'id = ?', whereArgs: [existing.id]);
           affected++;
           continue;
         }
-        await txn.insert('products', incoming.toMap(), conflictAlgorithm: ConflictAlgorithm.abort);
+        await txn.insert('products', incoming.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.abort);
         affected++;
       }
     });
