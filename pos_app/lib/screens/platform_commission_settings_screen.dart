@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
@@ -104,7 +105,9 @@ class _PlatformCommissionSettingsScreenState
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Card(
+                    ShadCard(
+                      width: double.infinity,
+                      padding: EdgeInsets.zero,
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -128,11 +131,19 @@ class _PlatformCommissionSettingsScreenState
                     ),
                     if (_loadError != null) ...[
                       const SizedBox(height: 12),
-                      Card(
-                        color: Theme.of(context).colorScheme.errorContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text('Gagal memuat tarif: $_loadError'),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: Text(
+                          'Gagal memuat tarif: $_loadError',
+                          style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onErrorContainer,
+                          ),
                         ),
                       ),
                     ],
@@ -155,16 +166,17 @@ class _PlatformCommissionSettingsScreenState
                         ),
                       ),
                     ),
-                    FilledButton.icon(
+                    ShadButton(
+                      width: double.infinity,
                       onPressed: _isSaving ? null : _save,
-                      icon: _isSaving
+                      leading: _isSaving
                           ? const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.save_outlined),
-                      label: Text(_isSaving ? 'Menyimpan...' : 'Simpan tarif'),
+                      child: Text(_isSaving ? 'Menyimpan...' : 'Simpan tarif'),
                     ),
                   ],
                 ),

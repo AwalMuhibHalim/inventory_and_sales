@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/font_scale_provider.dart';
 import '../services/db_helper.dart';
+import '../theme/pos_theme.dart';
 
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
@@ -23,15 +25,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const _backgroundSettingKey = 'home_background_color';
-  static const _defaultBackgroundColor = Color(0xFFFFF5ED);
-  static const _dessertColors = <Color>[
-    Color(0xFFFFF5ED),
-    Color(0xFFFFE9DF),
-    Color(0xFFFFE8EF),
-    Color(0xFFF0F4DF),
-    Color(0xFFF1E9F7),
-    Color(0xFFE7F3F0),
-    Color(0xFFF1E5D8),
+  static const _defaultBackgroundColor = PosTheme.canvas;
+  static const _backgroundColors = <Color>[
+    PosTheme.canvas,
+    Color(0xFFF0F4EF),
+    Color(0xFFEAF2F1),
+    Color(0xFFF5EFE6),
+    Color(0xFFF4EBE8),
+    Color(0xFFEFF0F6),
+    Color(0xFFF1F4ED),
   ];
 
   int _index = 0;
@@ -177,12 +179,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Palet dessert'),
+                const Text('Palet warna'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
-                  children: _dessertColors.map((color) {
+                  children: _backgroundColors.map((color) {
                     final selected =
                         color.toARGB32() == selectedColor?.toARGB32();
                     return InkWell(
@@ -283,6 +285,18 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _logout() async {
+    try {
+      await context.read<AuthProvider>().logout();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sesi gagal diakhiri: $error')),
+        );
+      }
+    }
+  }
+
   void _selectDestination(int index, {required bool isAdmin}) {
     setState(() {
       _index = index;
@@ -302,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final user = context.watch<AuthProvider>().user!;
     final foregroundColor = _backgroundColor.computeLuminance() < 0.35
         ? Colors.white
-        : const Color(0xFF36251F);
+        : PosTheme.ink;
     final screens = user.isAdmin
         ? [
             DashboardScreen(
@@ -383,81 +397,87 @@ class _HomeScreenState extends State<HomeScreen> {
             bottom: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: const Color(0xFFD8EEE6),
-                    child: Icon(
-                      user.isAdmin
-                          ? Icons.admin_panel_settings_outlined
-                          : Icons.person_outline,
-                      color: const Color(0xFF167A68),
+              child: ShadCard(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor:
+                          Theme.of(context).colorScheme.primaryContainer,
+                      child: Icon(
+                        Icons.cake_rounded,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user.username,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: foregroundColor,
-                            fontWeight: FontWeight.w700,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Dessert POS',
+                            style: TextStyle(
+                              color: foregroundColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${user.username} • ${user.isAdmin ? 'Admin' : 'Kasir'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: foregroundColor.withValues(alpha: 0.72),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuButton<_AppearanceOption>(
+                      tooltip: 'Atur tampilan',
+                      icon: Icon(Icons.tune_rounded, color: foregroundColor),
+                      onSelected: (option) {
+                        switch (option) {
+                          case _AppearanceOption.backgroundColor:
+                            _chooseBackgroundColor();
+                          case _AppearanceOption.fontSize:
+                            _chooseFontScale();
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: _AppearanceOption.backgroundColor,
+                          child: Row(
+                            children: [
+                              Icon(Icons.palette_outlined),
+                              SizedBox(width: 12),
+                              Text('Warna latar'),
+                            ],
                           ),
                         ),
-                        Text(
-                          user.isAdmin ? 'Admin' : 'Kasir',
-                          style: TextStyle(
-                            color: foregroundColor.withValues(alpha: 0.72),
+                        PopupMenuItem(
+                          value: _AppearanceOption.fontSize,
+                          child: Row(
+                            children: [
+                              Icon(Icons.text_fields_rounded),
+                              SizedBox(width: 12),
+                              Text('Ukuran teks'),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  PopupMenuButton<_AppearanceOption>(
-                    tooltip: 'Atur tampilan',
-                    icon: Icon(Icons.tune_rounded, color: foregroundColor),
-                    onSelected: (option) {
-                      switch (option) {
-                        case _AppearanceOption.backgroundColor:
-                          _chooseBackgroundColor();
-                        case _AppearanceOption.fontSize:
-                          _chooseFontScale();
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: _AppearanceOption.backgroundColor,
-                        child: Row(
-                          children: [
-                            Icon(Icons.palette_outlined),
-                            SizedBox(width: 12),
-                            Text('Warna latar'),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: _AppearanceOption.fontSize,
-                        child: Row(
-                          children: [
-                            Icon(Icons.text_fields_rounded),
-                            SizedBox(width: 12),
-                            Text('Ukuran teks'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    tooltip: 'Keluar',
-                    onPressed: () => context.read<AuthProvider>().logout(),
-                    icon: Icon(Icons.logout, color: foregroundColor),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'Keluar',
+                      onPressed: _logout,
+                      icon: Icon(Icons.logout, color: foregroundColor),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

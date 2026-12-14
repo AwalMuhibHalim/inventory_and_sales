@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/transaction.dart';
 import '../utils/formatters.dart';
@@ -51,75 +52,108 @@ class TransactionDetailScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
-            formatDate(transaction.date),
-            style: TextStyle(color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 8),
-          Text('Saluran penjualan: ${transaction.salesChannel.label}'),
-          _paymentLine('Omzet', transaction.total),
-          _paymentLine('Komisi platform', transaction.platformFee),
-          _paymentLine('Pendapatan bersih', transaction.netTotal),
-          if (transaction.costTotal != null)
-            _paymentLine('Total HPP', transaction.costTotal!),
-          if (transaction.estimatedProfit != null)
-            _paymentLine('Laba estimasi', transaction.estimatedProfit!),
-          if (transaction.marginPercentage != null)
-            _paymentLine(
-              'Margin estimasi',
-              transaction.marginPercentage!,
-              suffix: '%',
-            ),
-          const Divider(height: 24),
-          ...transaction.items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text(item.productName),
-                  ),
-                  Expanded(
-                    flex: 1,
-                    child: Text(
-                      'x${item.qty}',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      formatCurrency(item.subtotal),
-                      textAlign: TextAlign.right,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const Divider(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Total omzet',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                formatCurrency(transaction.total),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+          ShadCard(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  formatDate(transaction.date),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  transaction.salesChannel.label,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 12),
+                _paymentLine('Omzet', transaction.total),
+                _paymentLine('Komisi platform', transaction.platformFee),
+                _paymentLine('Pendapatan bersih', transaction.netTotal),
+                if (transaction.costTotal != null)
+                  _paymentLine('Total HPP', transaction.costTotal!),
+                if (transaction.estimatedProfit != null)
+                  _paymentLine('Laba estimasi', transaction.estimatedProfit!),
+                if (transaction.marginPercentage != null)
+                  _paymentLine(
+                    'Margin estimasi',
+                    transaction.marginPercentage!,
+                    suffix: '%',
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          if (!transaction.salesChannel.isPlatform) ...[
-            _paymentLine('Dibayar', transaction.amountPaid),
-            _paymentLine('Kembalian', transaction.changeDue),
-          ],
+          const SizedBox(height: 12),
+          ShadCard(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Item transaksi',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                ...transaction.items.map(
+                  (item) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(item.productName),
+                        ),
+                        Expanded(
+                          flex: 1,
+                          child: Text(
+                            'x${item.qty}',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            formatCurrency(item.subtotal),
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Total omzet',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      formatCurrency(transaction.total),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                if (!transaction.salesChannel.isPlatform) ...[
+                  const SizedBox(height: 8),
+                  _paymentLine('Dibayar', transaction.amountPaid),
+                  _paymentLine('Kembalian', transaction.changeDue),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

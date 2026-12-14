@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/product.dart';
 import '../providers/inventory_provider.dart';
@@ -77,61 +78,68 @@ class _ProductTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lowStock = product.stock <= lowStockThreshold;
-    final grossMargin = product.costPrice == null
-        ? null
-        : product.price - product.costPrice!;
-    final marginPercent = grossMargin == null
-        ? null
-        : grossMargin / product.price * 100;
+    final grossMargin =
+        product.costPrice == null ? null : product.price - product.costPrice!;
+    final marginPercent =
+        grossMargin == null ? null : grossMargin / product.price * 100;
     final hppSummary = product.costPrice == null
         ? 'HPP belum diisi'
         : 'HPP ${formatCurrency(product.costPrice!)} • Laba kotor ${formatCurrency(grossMargin!)}'
             '${marginPercent == null ? '' : ' (${marginPercent.toStringAsFixed(1)}%)'}';
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: ListTile(
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-            width: 48,
-            height: 48,
-            child: ProductImageCarousel(images: product.images, height: 48),
-          ),
-        ),
-        title: Text(product.name),
-        subtitle: Text(
-          '${product.sku} • ${product.category}\n$hppSummary',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              formatCurrency(product.price),
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            Text(
-              'Stok: ${product.stock}',
-              style: TextStyle(
-                color: lowStock ? Colors.red : Colors.grey.shade700,
-                fontWeight: lowStock ? FontWeight.bold : FontWeight.normal,
-                fontSize: 12,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ShadCard(
+        width: double.infinity,
+        padding: EdgeInsets.zero,
+        child: Material(
+          color: Colors.transparent,
+          child: ListTile(
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: ProductImageCarousel(images: product.images, height: 52),
               ),
             ),
-          ],
-        ),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ProductFormScreen(product: product),
+            title: Text(product.name),
+            subtitle: Text(
+              '${product.sku} • ${product.category}\n$hppSummary',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
-          );
-        },
-        onLongPress: () => _confirmDelete(context, product),
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatCurrency(product.price),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  'Stok: ${product.stock}',
+                  style: TextStyle(
+                    color: lowStock
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: lowStock ? FontWeight.bold : FontWeight.normal,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProductFormScreen(product: product),
+                ),
+              );
+            },
+            onLongPress: () => _confirmDelete(context, product),
+          ),
+        ),
       ),
     );
   }

@@ -350,12 +350,23 @@ class DBHelper {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<void> deleteAppSetting(String key) async {
+    final db = await database;
+    await db.delete(
+      'app_settings',
+      where: 'setting_key = ?',
+      whereArgs: [key],
+    );
+  }
+
   Future<int> getLowStockThreshold() async {
     final stored = await getAppSetting('low_stock_threshold');
     if (stored == null) return defaultLowStockThreshold;
 
     final threshold = int.tryParse(stored);
-    if (threshold == null || threshold < 0 || threshold > maxLowStockThreshold) {
+    if (threshold == null ||
+        threshold < 0 ||
+        threshold > maxLowStockThreshold) {
       throw const FormatException(
         'Pengaturan batas stok menipis tidak valid.',
       );

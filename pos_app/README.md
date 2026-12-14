@@ -13,6 +13,13 @@ Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 
 Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi tetap berfungsi tanpa koneksi internet/backend.
 
+### Tampilan aplikasi
+
+Antarmuka menggunakan **Flutter Material 3** dengan tema terpusat, tipografi
+Geist, dan komponen **shadcn_ui** untuk kartu serta aksi di layar-layar utama.
+State management **Provider** tetap dipakai agar pembaruan visual tidak
+mengubah alur atau perilaku fitur.
+
 ### Penjualan e-commerce dan laporan margin
 
 - Admin dapat mengatur komisi default tiap platform. Tarif juga dapat disesuaikan saat transaksi; tarif yang dipakai, biaya platform, saluran, dan HPP produk disimpan sebagai snapshot transaksi.
@@ -92,6 +99,7 @@ lib/
 ## Dependency Utama
 
 - `provider` — state management
+- `shadcn_ui` — komponen UI
 - `sqflite` + `path` — database lokal
 - `intl` — format Rupiah & tanggal
 - `uuid` — generate ID unik untuk produk & transaksi

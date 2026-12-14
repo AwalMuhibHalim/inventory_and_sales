@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/product.dart';
 import '../providers/inventory_provider.dart';
@@ -42,8 +43,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _costPriceCtrl = TextEditingController(
       text: p?.costPrice?.toStringAsFixed(0) ?? '',
     );
-    _priceCtrl = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
-    _stockCtrl = TextEditingController(text: p != null ? p.stock.toString() : '');
+    _priceCtrl = TextEditingController(
+        text: p != null ? p.price.toStringAsFixed(0) : '');
+    _stockCtrl =
+        TextEditingController(text: p != null ? p.stock.toString() : '');
   }
 
   @override
@@ -70,32 +73,34 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final stock = int.parse(_stockCtrl.text.trim());
 
     try {
-    if (_isEditing) {
-      final updated = widget.product!.copyWith(
-        name: name,
-        sku: sku,
-        category: category,
-        costPrice: costPrice,
-        price: price,
-        stock: stock,
-        images: List.unmodifiable(_images),
-      );
-      await inventory.updateProduct(updated);
-    } else {
-      await inventory.addProduct(
-        name: name,
-        sku: sku,
-        category: category,
-        costPrice: costPrice,
-        price: price,
-        stock: stock,
-        images: List.unmodifiable(_images),
-      );
-    }
+      if (_isEditing) {
+        final updated = widget.product!.copyWith(
+          name: name,
+          sku: sku,
+          category: category,
+          costPrice: costPrice,
+          price: price,
+          stock: stock,
+          images: List.unmodifiable(_images),
+        );
+        await inventory.updateProduct(updated);
+      } else {
+        await inventory.addProduct(
+          name: name,
+          sku: sku,
+          category: category,
+          costPrice: costPrice,
+          price: price,
+          stock: stock,
+          images: List.unmodifiable(_images),
+        );
+      }
 
-    if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Produk gagal disimpan: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Produk gagal disimpan: $e')));
     }
   }
 
@@ -135,131 +140,174 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text('Foto Produk (${_images.length})', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: ProductImageCarousel(images: _images, height: 190),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
+            ShadCard(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Foto Produk (${_images.length})',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: ProductImageCarousel(images: _images, height: 190),
+                  ),
+                  const SizedBox(height: 12),
+                  ShadButton.outline(
+                    width: double.infinity,
                     onPressed: _isPickingImages ? null : _pickImages,
-                    icon: _isPickingImages
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    leading: _isPickingImages
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Icon(Icons.add_photo_alternate_outlined),
-                    label: const Text('Pilih beberapa gambar'),
+                    child: const Text('Pilih beberapa gambar'),
                   ),
-                ),
-              ],
-            ),
-            if (_images.isNotEmpty)
-              SizedBox(
-                height: 78,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _images.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) => Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.memory(
-                          base64Decode(_images[index]),
-                          width: 72,
-                          height: 72,
-                          fit: BoxFit.cover,
+                  if (_images.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 78,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _images.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) => Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                base64Decode(_images[index]),
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Positioned(
+                              right: 0,
+                              top: 0,
+                              child: InkWell(
+                                onTap: () =>
+                                    setState(() => _images.removeAt(index)),
+                                child: const CircleAvatar(
+                                  radius: 12,
+                                  backgroundColor: Colors.black54,
+                                  child: Icon(
+                                    Icons.close,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: InkWell(
-                          onTap: () => setState(() => _images.removeAt(index)),
-                          child: const CircleAvatar(
-                            radius: 12,
-                            backgroundColor: Colors.black54,
-                            child: Icon(Icons.close, size: 16, color: Colors.white),
-                          ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            ShadCard(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Informasi Produk',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
-                      ),
-                    ],
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Nama Produk'),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _skuCtrl,
+                    decoration: const InputDecoration(labelText: 'SKU / Kode'),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _categoryCtrl,
+                    decoration: const InputDecoration(labelText: 'Kategori'),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _costPriceCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Harga HPP / Modal',
+                      prefixText: 'Rp ',
+                    ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Wajib diisi';
+                      final value =
+                          double.tryParse(v.trim().replaceAll(',', '.'));
+                      if (value == null || !value.isFinite || value < 0) {
+                        return 'HPP harus angka nol atau lebih';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _priceCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Harga Jual (Rp)',
+                      prefixText: 'Rp ',
+                    ),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Wajib diisi';
+                      final value =
+                          double.tryParse(v.trim().replaceAll(',', '.'));
+                      if (value == null || !value.isFinite || value <= 0) {
+                        return 'Harga harus lebih dari 0';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _stockCtrl,
+                    decoration: const InputDecoration(labelText: 'Stok Awal'),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Wajib diisi';
+                      final value = int.tryParse(v.trim());
+                      if (value == null || value < 0) {
+                        return 'Stok harus bilangan bulat 0 atau lebih';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  ShadButton(
+                    width: double.infinity,
+                    onPressed: _save,
+                    leading: const Icon(Icons.save_outlined),
+                    child: Text(
+                      _isEditing ? 'Simpan Perubahan' : 'Simpan Produk',
+                    ),
+                  ),
+                ],
               ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(labelText: 'Nama Produk'),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _skuCtrl,
-              decoration: const InputDecoration(labelText: 'SKU / Kode'),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _categoryCtrl,
-              decoration: const InputDecoration(labelText: 'Kategori'),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _costPriceCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Harga HPP / Modal',
-                prefixText: 'Rp ',
-              ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Wajib diisi';
-                final value = double.tryParse(v.trim().replaceAll(',', '.'));
-                if (value == null || !value.isFinite || value < 0) {
-                  return 'HPP harus angka nol atau lebih';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _priceCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Harga Jual (Rp)',
-                prefixText: 'Rp ',
-              ),
-              keyboardType: TextInputType.number,
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Wajib diisi';
-                final value = double.tryParse(v.trim().replaceAll(',', '.'));
-                if (value == null || !value.isFinite || value <= 0) return 'Harga harus lebih dari 0';
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _stockCtrl,
-              decoration: const InputDecoration(labelText: 'Stok Awal'),
-              keyboardType: TextInputType.number,
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Wajib diisi';
-                final value = int.tryParse(v.trim());
-                if (value == null || value < 0) return 'Stok harus bilangan bulat 0 atau lebih';
-                return null;
-              },
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.save),
-              label: Text(_isEditing ? 'Simpan Perubahan' : 'Simpan Produk'),
             ),
           ],
         ),

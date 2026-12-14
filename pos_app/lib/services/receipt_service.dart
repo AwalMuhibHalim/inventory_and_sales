@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 
 import '../models/transaction.dart';
 import '../utils/receipt_formatter.dart';
+import 'receipt_settings_service.dart';
 import 'thermal_printer_service.dart';
 
 class ReceiptService {
@@ -17,11 +18,17 @@ class ReceiptService {
     ReceiptPrintMode mode = ReceiptPrintMode.customer,
   }) async {
     final pdf = pw.Document();
+    final thankYouMessage = await ReceiptSettingsService.thankYouMessage();
     final summaryLines =
         ReceiptFormatter.summary(transaction, mode: mode).length;
+    final thankYouLineCount = thankYouMessage.split('\n').fold<int>(
+        0, (total, line) => total + max(1, (line.length / 30).ceil()));
     final height = max(
       300.0,
-      190.0 + transaction.items.length * 34.0 + summaryLines * 14.0,
+      190.0 +
+          transaction.items.length * 34.0 +
+          summaryLines * 14.0 +
+          thankYouLineCount * 12.0,
     );
     pdf.addPage(pw.Page(
       pageFormat: PdfPageFormat(226.77, height, marginAll: 12),
@@ -39,23 +46,36 @@ class ReceiptService {
             ),
           ),
           pw.SizedBox(height: 8),
-          pw.Text('No: ${transaction.id}', style: const pw.TextStyle(fontSize: 7)),
-          pw.Text('Tanggal: ${transaction.date.toLocal()}', style: const pw.TextStyle(fontSize: 7)),
+          pw.Text('No: ${transaction.id}',
+              style: const pw.TextStyle(fontSize: 7)),
+          pw.Text('Tanggal: ${transaction.date.toLocal()}',
+              style: const pw.TextStyle(fontSize: 7)),
           pw.Divider(),
           ...transaction.items.map((item) => pw.Padding(
                 padding: const pw.EdgeInsets.only(bottom: 6),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(item.productName, style: const pw.TextStyle(fontSize: 9)),
-                  pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                    pw.Text('${item.qty} x ${_money(item.price)}', style: const pw.TextStyle(fontSize: 8)),
-                    pw.Text(_money(item.subtotal), style: const pw.TextStyle(fontSize: 8)),
-                  ]),
-                ]),
+                child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(item.productName,
+                          style: const pw.TextStyle(fontSize: 9)),
+                      pw.Row(
+                          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                          children: [
+                            pw.Text('${item.qty} x ${_money(item.price)}',
+                                style: const pw.TextStyle(fontSize: 8)),
+                            pw.Text(_money(item.subtotal),
+                                style: const pw.TextStyle(fontSize: 8)),
+                          ]),
+                    ]),
               )),
           pw.Divider(),
           ..._summaryLines(transaction, mode),
           pw.SizedBox(height: 12),
-          pw.Text('Terima kasih', textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
+          pw.Text(
+            thankYouMessage,
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(fontSize: 9),
+          ),
         ],
       ),
     ));
@@ -70,22 +90,35 @@ class ReceiptService {
           .map((line) => _line(line.label, line.value, bold: line.bold))
           .toList();
 
-  static pw.Widget _line(String label, String value, {bool bold = false}) => pw.Padding(
+  static pw.Widget _line(String label, String value, {bool bold = false}) =>
+      pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 2),
-        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text(label, style: pw.TextStyle(fontSize: 9, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-          pw.Text(value, style: pw.TextStyle(fontSize: 9, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-        ]),
+        child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(label,
+                  style: pw.TextStyle(
+                      fontSize: 9,
+                      fontWeight:
+                          bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+              pw.Text(value,
+                  style: pw.TextStyle(
+                      fontSize: 9,
+                      fontWeight:
+                          bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+            ]),
       );
 
-  static String _filename(SaleTransaction transaction) => 'struk-${transaction.id}.pdf';
+  static String _filename(SaleTransaction transaction) =>
+      'struk-${transaction.id}.pdf';
 
   static Future<void> print(
     SaleTransaction transaction, {
     ReceiptPrintMode mode = ReceiptPrintMode.customer,
   }) async {
     final bytes = await createPdf(transaction, mode: mode);
-    await Printing.layoutPdf(name: _filename(transaction), onLayout: (_) async => bytes);
+    await Printing.layoutPdf(
+        name: _filename(transaction), onLayout: (_) async => bytes);
   }
 
   static Future<void> printThermal(

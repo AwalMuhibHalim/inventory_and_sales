@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
@@ -52,7 +53,10 @@ class _SalesScreenState extends State<SalesScreen> {
           IconButton(
             tooltip: 'Printer termal',
             icon: const Icon(Icons.print_outlined),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThermalPrinterSettingsScreen())),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const ThermalPrinterSettingsScreen())),
           ),
           Stack(
             alignment: Alignment.center,
@@ -112,52 +116,59 @@ class _SalesScreenState extends State<SalesScreen> {
                       final product = products[index];
                       final outOfStock = product.stock <= 0;
 
-                      return Card(
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: outOfStock
-                              ? null
-                              : () => cart.addProduct(product),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: ProductImageCarousel(
-                                    images: product.images,
-                                    height: 112,
+                      return ShadCard(
+                        width: double.infinity,
+                        padding: EdgeInsets.zero,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: outOfStock
+                                ? null
+                                : () => cart.addProduct(product),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: ProductImageCarousel(
+                                      images: product.images,
+                                      height: 112,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  product.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
+                                  Text(
+                                    product.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  formatCurrency(product.price),
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.primary,
-                                    fontWeight: FontWeight.bold,
+                                  Text(
+                                    formatCurrency(product.price),
+                                    style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  outOfStock
-                                      ? 'Stok habis'
-                                      : 'Stok: ${product.stock}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: outOfStock
-                                        ? Colors.red
-                                        : Colors.grey.shade600,
+                                  Text(
+                                    outOfStock
+                                        ? 'Stok habis'
+                                        : 'Stok: ${product.stock}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: outOfStock
+                                          ? Colors.red
+                                          : Colors.grey.shade600,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

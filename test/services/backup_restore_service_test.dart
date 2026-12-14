@@ -9,6 +9,9 @@ Map<String, Object?> _payload({
   bool includeAdmin = true,
   String transactionId = 'tx-1',
   Object stock = 4,
+  List<Map<String, Object?>> settings = const [
+    {'setting_key': 'home_background_color', 'setting_value': '#FFF5ED'},
+  ],
 }) =>
     {
       'format': 'inventory_and_sales_backup',
@@ -61,9 +64,7 @@ Map<String, Object?> _payload({
               'role': 'admin',
             },
         ],
-        'app_settings': [
-          {'setting_key': 'home_background_color', 'setting_value': '#FFF5ED'},
-        ],
+        'app_settings': settings,
       },
     };
 
@@ -83,6 +84,21 @@ void main() {
       expect(result['transactions'], hasLength(1));
       expect(result['transaction_items']!.single['transaction_id'], 'tx-1');
       expect(result['users']!.single['role'], 'admin');
+    });
+
+    test('preserves custom printer and receipt settings', () {
+      final settings = [
+        {'setting_key': 'receipt_thermal_header', 'setting_value': 'TOKO SAYA'},
+        {
+          'setting_key': 'receipt_thank_you_message',
+          'setting_value': 'Terima kasih sudah berbelanja',
+        },
+      ];
+      final result = BackupRestoreService.decodeBackupDocument(
+        _encodeBackup(_payload(settings: settings)),
+      );
+
+      expect(result['app_settings'], settings);
     });
 
     test('rejects a backup from a different database schema version', () {

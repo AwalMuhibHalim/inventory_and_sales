@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
@@ -234,11 +235,13 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
         body: FutureBuilder<List<SaleTransaction>>(
           future: _transactions,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting)
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
-            if (snapshot.hasError)
+            }
+            if (snapshot.hasError) {
               return Center(
                   child: Text('Gagal memuat laporan: ${snapshot.error}'));
+            }
             final all = snapshot.data ?? [];
             final start = _start;
             final end = _end;
@@ -516,7 +519,8 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                           ListTile(
                             dense: true,
                             title: const Text('Pendapatan bersih'),
-                            trailing: Text(formatCurrency(transaction.netTotal)),
+                            trailing:
+                                Text(formatCurrency(transaction.netTotal)),
                           ),
                           ListTile(
                             dense: true,
@@ -628,19 +632,24 @@ class _MetricCard extends StatelessWidget {
       {required this.label, required this.value, required this.icon});
 
   @override
-  Widget build(BuildContext context) => Card(
-          child: Padding(
+  Widget build(BuildContext context) => ShadCard(
+        width: double.infinity,
         padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(height: 8),
-          Text(value,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(height: 8),
+            Text(
+              value,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-        ]),
-      ));
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      );
 }
 
 class _SalesBarChart extends StatelessWidget {
@@ -686,8 +695,10 @@ class _SalesBarChart extends StatelessWidget {
                   final index = value.toInt();
                   if (index < 0 ||
                       index >= buckets.length ||
-                      (index % labelEvery != 0 && index != buckets.length - 1))
+                      (index % labelEvery != 0 &&
+                          index != buckets.length - 1)) {
                     return const SizedBox.shrink();
+                  }
                   return SideTitleWidget(
                       meta: meta,
                       child: Text(buckets[index].label,
@@ -750,12 +761,14 @@ class _StrategyCard extends StatelessWidget {
         'Jalankan promosi singkat pada produk berstok cukup lalu pantau hasilnya setiap minggu.'
       ];
     }
-    if (priorRevenue > 0 && revenue < priorRevenue * 0.9)
+    if (priorRevenue > 0 && revenue < priorRevenue * 0.9) {
       actions.add(
           'Penjualan turun dibanding periode sebelumnya; cek perubahan stok dan ulangi promosi yang sebelumnya menghasilkan transaksi.');
-    if (topProducts.isNotEmpty)
+    }
+    if (topProducts.isNotEmpty) {
       actions.add(
           'Produk terlaris periode ini: ${topProducts.join(', ')}. Prioritaskan ketersediaan stok dan rekomendasikan produk pelengkap.');
+    }
 
     return Card(
         child: Padding(

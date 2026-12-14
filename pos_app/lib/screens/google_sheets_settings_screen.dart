@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/google_sheets_settings.dart';
 import '../providers/inventory_provider.dart';
@@ -168,7 +169,8 @@ class _GoogleSheetsSettingsScreenState
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Kode Google Apps Script disalin ke clipboard')),
+      const SnackBar(
+          content: Text('Kode Google Apps Script disalin ke clipboard')),
     );
   }
 
@@ -222,7 +224,9 @@ class _GoogleSheetsSettingsScreenState
                 children: [
                   _StatusCard(settings: s, busy: busy),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -277,11 +281,16 @@ class _GoogleSheetsSettingsScreenState
                                 return 'URL Web App wajib diisi jika diaktifkan';
                               }
                               final uri = Uri.tryParse(val);
-                              if (uri == null || uri.scheme != 'https' || uri.host != 'script.google.com') {
+                              if (uri == null ||
+                                  uri.scheme != 'https' ||
+                                  uri.host != 'script.google.com') {
                                 return 'Gunakan URL deployment Apps Script, bukan link Google Sheet';
                               }
-                              final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
-                              final endsWithExec = parts.isNotEmpty && parts.last == 'exec';
+                              final parts = uri.pathSegments
+                                  .where((p) => p.isNotEmpty)
+                                  .toList();
+                              final endsWithExec =
+                                  parts.isNotEmpty && parts.last == 'exec';
                               if (!endsWithExec) {
                                 return 'Gunakan URL deployment yang berakhir /exec, bukan /dev';
                               }
@@ -295,7 +304,8 @@ class _GoogleSheetsSettingsScreenState
                             obscureText: _obscureToken,
                             decoration: InputDecoration(
                               labelText: 'Token Rahasia (Opsional)',
-                              hintText: 'Harus sama persis dengan SECRET_TOKEN di Code.gs',
+                              hintText:
+                                  'Harus sama persis dengan SECRET_TOKEN di Code.gs',
                               border: const OutlineInputBorder(),
                               prefixIcon: const Icon(Icons.key_outlined),
                               suffixIcon: IconButton(
@@ -351,18 +361,18 @@ class _GoogleSheetsSettingsScreenState
                           Row(
                             children: [
                               Expanded(
-                                child: OutlinedButton.icon(
+                                child: ShadButton.outline(
                                   onPressed: busy ? null : _testConnection,
-                                  icon: const Icon(Icons.wifi_tethering),
-                                  label: const Text('Uji Koneksi'),
+                                  leading: const Icon(Icons.wifi_tethering),
+                                  child: const Text('Uji Koneksi'),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: FilledButton.icon(
+                                child: ShadButton(
                                   onPressed: busy ? null : () => _saveForm(),
-                                  icon: const Icon(Icons.save_outlined),
-                                  label: const Text('Simpan'),
+                                  leading: const Icon(Icons.save_outlined),
+                                  child: const Text('Simpan'),
                                 ),
                               ),
                             ],
@@ -372,7 +382,9 @@ class _GoogleSheetsSettingsScreenState
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -394,23 +406,27 @@ class _GoogleSheetsSettingsScreenState
                             ),
                           ),
                           const SizedBox(height: 12),
-                          FilledButton.tonalIcon(
+                          ShadButton.outline(
                             onPressed: busy ? null : _syncAll,
-                            icon: const Icon(Icons.cloud_upload_outlined),
-                            label: const Text('Kirim Semua Data ke Google Sheet'),
+                            leading: const Icon(Icons.cloud_upload_outlined),
+                            child: const Text(
+                              'Kirim Semua Data ke Google Sheet',
+                            ),
                           ),
                           const SizedBox(height: 8),
-                          OutlinedButton.icon(
+                          ShadButton.outline(
                             onPressed: busy ? null : _pullProducts,
-                            icon: const Icon(Icons.cloud_download_outlined),
-                            label: const Text('Tarik Produk dari Google Sheet'),
+                            leading: const Icon(Icons.cloud_download_outlined),
+                            child: const Text('Tarik Produk dari Google Sheet'),
                           ),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -437,10 +453,10 @@ class _GoogleSheetsSettingsScreenState
                           Row(
                             children: [
                               Expanded(
-                                child: FilledButton.tonalIcon(
+                                child: ShadButton.outline(
                                   onPressed: _copyScript,
-                                  icon: const Icon(Icons.copy),
-                                  label: const Text('Salin Apps Script'),
+                                  leading: const Icon(Icons.copy),
+                                  child: const Text('Salin Apps Script'),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -471,8 +487,12 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = settings.isConfigured;
-    final color = active ? Colors.green : Colors.grey;
-    return Card(
+    final theme = Theme.of(context);
+    final color =
+        active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
+    return ShadCard(
+      width: double.infinity,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

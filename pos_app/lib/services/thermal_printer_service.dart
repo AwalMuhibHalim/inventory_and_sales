@@ -8,6 +8,7 @@ import '../models/transaction.dart';
 import '../services/db_helper.dart';
 import '../utils/formatters.dart';
 import '../utils/receipt_formatter.dart';
+import 'receipt_settings_service.dart';
 
 class ThermalPrinterService {
   ThermalPrinterService._();
@@ -35,13 +36,16 @@ class ThermalPrinterService {
   static Future<List<BluetoothInfo>> pairedPrinters() async {
     await _ensurePermission();
     if (!await PrintBluetoothThermal.bluetoothEnabled) {
-      throw Exception('Bluetooth perangkat sedang mati. Aktifkan Bluetooth lalu coba lagi.');
+      throw Exception(
+          'Bluetooth perangkat sedang mati. Aktifkan Bluetooth lalu coba lagi.');
     }
     return PrintBluetoothThermal.pairedBluetooths;
   }
 
-  static Future<String?> savedAddress() => DBHelper.instance.getAppSetting(_addressKey);
-  static Future<String?> savedName() => DBHelper.instance.getAppSetting(_nameKey);
+  static Future<String?> savedAddress() =>
+      DBHelper.instance.getAppSetting(_addressKey);
+  static Future<String?> savedName() =>
+      DBHelper.instance.getAppSetting(_nameKey);
 
   static Future<void> savePrinter(BluetoothInfo printer) async {
     await DBHelper.instance.setAppSetting(_addressKey, printer.macAdress);
@@ -62,7 +66,8 @@ class ThermalPrinterService {
   }
 
   static Future<int> paperWidth() async =>
-      int.tryParse(await DBHelper.instance.getAppSetting(_paperKey) ?? '') ?? 58;
+      int.tryParse(await DBHelper.instance.getAppSetting(_paperKey) ?? '') ??
+      58;
 
   static Future<void> connect(String address) async {
     await _ensurePermission();
@@ -73,7 +78,8 @@ class ThermalPrinterService {
       await PrintBluetoothThermal.disconnect;
     }
     if (!await PrintBluetoothThermal.connect(macPrinterAddress: address)) {
-      throw Exception('Tidak dapat terhubung ke printer. Pastikan printer sudah dipasangkan di pengaturan Bluetooth perangkat.');
+      throw Exception(
+          'Tidak dapat terhubung ke printer. Pastikan printer sudah dipasangkan di pengaturan Bluetooth perangkat.');
     }
   }
 
@@ -83,7 +89,8 @@ class ThermalPrinterService {
   }) async {
     final address = await savedAddress();
     if (address == null || address.isEmpty) {
-      throw Exception('Pilih printer Bluetooth terlebih dahulu di menu Pengaturan Printer.');
+      throw Exception(
+          'Pilih printer Bluetooth terlebih dahulu di menu Pengaturan Printer.');
     }
     await _ensurePermission();
     if (!await PrintBluetoothThermal.bluetoothEnabled) {
@@ -92,37 +99,58 @@ class ThermalPrinterService {
     if (!await PrintBluetoothThermal.connectionStatus) await connect(address);
     final profile = await CapabilityProfile.load();
     final paper = await paperWidth();
-    final generator = Generator(paper == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
+    final thermalHeader = await ReceiptSettingsService.thermalHeader();
+    final thankYouMessage = await ReceiptSettingsService.thankYouMessage();
+    final generator =
+        Generator(paper == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
     final rule = List.filled(paper == 80 ? 48 : 32, '-').join();
     final bytes = <int>[
       ...generator.reset(),
-      ...generator.text('PUDING BY SRA', styles: const PosStyles(align: PosAlign.center, bold: true, width: PosTextSize.size2, height: PosTextSize.size2), linesAfter: 1),
+      ...generator.text(thermalHeader,
+          styles: const PosStyles(
+              align: PosAlign.center,
+              bold: true,
+              width: PosTextSize.size2,
+              height: PosTextSize.size2),
+          maxCharsPerLine: paper == 80 ? 48 : 32,
+          linesAfter: 1),
       ...generator.text(
-        mode == ReceiptPrintMode.customer
-            ? 'STRUK PENJUALAN'
-            : 'RINCIAN KASIR',
+        mode == ReceiptPrintMode.customer ? 'STRUK PENJUALAN' : 'RINCIAN KASIR',
         styles: const PosStyles(align: PosAlign.center, bold: true),
       ),
-      ...generator.text('No: ${transaction.id}', maxCharsPerLine: paper == 80 ? 48 : 32),
-      ...generator.text('Tanggal: ${DateFormat('dd/MM/yyyy HH:mm').format(transaction.date.toLocal())}'),
+      ...generator.text('No: ${transaction.id}',
+          maxCharsPerLine: paper == 80 ? 48 : 32),
+      ...generator.text(
+          'Tanggal: ${DateFormat('dd/MM/yyyy HH:mm').format(transaction.date.toLocal())}'),
       ...generator.text(rule),
     ];
     for (final item in transaction.items) {
-      bytes.addAll(generator.text(item.productName, maxCharsPerLine: paper == 80 ? 48 : 32));
+      bytes.addAll(generator.text(item.productName,
+          maxCharsPerLine: paper == 80 ? 48 : 32));
       bytes.addAll(generator.row([
-        PosColumn(text: '${item.qty} x ${formatCurrency(item.price)}', width: 7),
-        PosColumn(text: formatCurrency(item.subtotal), width: 5, styles: const PosStyles(align: PosAlign.right)),
+        PosColumn(
+            text: '${item.qty} x ${formatCurrency(item.price)}', width: 7),
+        PosColumn(
+            text: formatCurrency(item.subtotal),
+            width: 5,
+            styles: const PosStyles(align: PosAlign.right)),
       ]));
     }
     bytes.addAll([
       ...generator.text(rule),
       ..._summaryLines(generator, transaction, mode),
-      ...generator.text('Terima kasih', styles: const PosStyles(align: PosAlign.center), linesAfter: 2),
+      ...generator.text(
+        thankYouMessage,
+        styles: const PosStyles(align: PosAlign.center),
+        maxCharsPerLine: paper == 80 ? 48 : 32,
+        linesAfter: 2,
+      ),
       ...generator.feed(2),
       ...generator.cut(),
     ]);
     if (!await PrintBluetoothThermal.writeBytes(bytes)) {
-      throw Exception('Printer tidak menerima data struk. Periksa kertas dan koneksi Bluetooth.');
+      throw Exception(
+          'Printer tidak menerima data struk. Periksa kertas dan koneksi Bluetooth.');
     }
   }
 
@@ -158,14 +186,23 @@ class ThermalPrinterService {
     }
     await connect(address);
     final profile = await CapabilityProfile.load();
-    final generator = Generator((await paperWidth()) == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
+    final paper = await paperWidth();
+    final thermalHeader = await ReceiptSettingsService.thermalHeader();
+    final generator =
+        Generator(paper == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
     final bytes = <int>[
       ...generator.reset(),
-      ...generator.text('PUDING BY SRA', styles: const PosStyles(align: PosAlign.center, bold: true)),
-      ...generator.text('Tes cetak berhasil', styles: const PosStyles(align: PosAlign.center), linesAfter: 2),
+      ...generator.text(
+        thermalHeader,
+        styles: const PosStyles(align: PosAlign.center, bold: true),
+        maxCharsPerLine: paper == 80 ? 48 : 32,
+      ),
+      ...generator.text('Tes cetak berhasil',
+          styles: const PosStyles(align: PosAlign.center), linesAfter: 2),
       ...generator.feed(2),
       ...generator.cut(),
     ];
-    if (!await PrintBluetoothThermal.writeBytes(bytes)) throw Exception('Printer tidak menerima data tes.');
+    if (!await PrintBluetoothThermal.writeBytes(bytes))
+      throw Exception('Printer tidak menerima data tes.');
   }
 }

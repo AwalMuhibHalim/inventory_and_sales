@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../services/backup_restore_service.dart';
@@ -150,49 +151,49 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.devices_rounded, size: 34),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Pindahkan data antarperangkat',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Bagikan satu file backup, lalu pilih file tersebut pada '
-                      'menu restore di perangkat lain. File mencakup produk '
-                      'beserta foto, stok, transaksi dan itemnya, akun, serta '
-                      'pengaturan aplikasi.',
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Restore mengganti seluruh data lokal dan hanya mendukung '
-                      'backup dari versi skema aplikasi yang sama. Simpan backup '
-                      'di tempat aman karena file tidak dienkripsi dan memuat '
-                      'data sensitif. Batas ukuran file backup adalah 100 MB.',
-                    ),
-                  ],
-                ),
+            ShadCard(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.devices_rounded, size: 34),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Pindahkan data antarperangkat',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Bagikan satu file backup, lalu pilih file tersebut pada '
+                    'menu restore di perangkat lain. File mencakup produk '
+                    'beserta foto, stok, transaksi dan itemnya, akun, serta '
+                    'pengaturan aplikasi.',
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Restore mengganti seluruh data lokal dan hanya mendukung '
+                    'backup dari versi skema aplikasi yang sama. Simpan backup '
+                    'di tempat aman karena file tidak dienkripsi dan memuat '
+                    'data sensitif. Batas ukuran file backup adalah 100 MB.',
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
+            ShadButton(
+              width: double.infinity,
               onPressed: _isBusy ? null : _shareBackup,
-              icon: const Icon(Icons.ios_share_rounded),
-              label: const Text('Buat & bagikan backup'),
+              leading: const Icon(Icons.ios_share_rounded),
+              child: const Text('Buat & bagikan backup'),
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
+            ShadButton.outline(
+              width: double.infinity,
               onPressed: _isBusy ? null : _restoreBackup,
-              icon: const Icon(Icons.settings_backup_restore_rounded),
-              label: const Text('Pulihkan dari file backup'),
+              leading: const Icon(Icons.settings_backup_restore_rounded),
+              child: const Text('Pulihkan dari file backup'),
             ),
             if (_isBusy) ...[
               const SizedBox(height: 24),

@@ -2,6 +2,15 @@
 
 Dokumen ini merangkum seluruh perubahan struktur kode, konfigurasi Android/Gradle, dan pipeline CI/CD yang telah dilakukan pada repositori `inventory_and_sales` agar dapat langsung dilanjutkan oleh agent atau developer berikutnya.
 
+## UI Material 3 dan shadcn_ui
+
+Tema visual aplikasi kini dipusatkan di `lib/theme/pos_theme.dart` dan dicerminkan
+di `pos_app/lib/theme/pos_theme.dart`. Aplikasi memakai Material 3, palet
+pine/cream, tipografi Geist, dan komponen shadcn_ui di layar utama. Provider
+dipertahankan sesuai keputusan scope agar perubahan hanya menyentuh presentasi,
+bukan alur state atau perilaku fitur. Jika menambah layar baru, gunakan tema
+terpusat dan komponen Material 3/shadcn_ui yang ada agar tampilannya konsisten.
+
 ---
 
 ## 1. Gambaran Struktur Direktori & Catatan Duplikasi

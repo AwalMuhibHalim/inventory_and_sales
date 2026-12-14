@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/google_sheets_settings.dart';
 import '../providers/inventory_provider.dart';
@@ -268,7 +269,9 @@ class _GoogleSheetsSettingsScreenState
                 children: [
                   _StatusCard(settings: s, busy: busy),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -399,18 +402,18 @@ class _GoogleSheetsSettingsScreenState
                           Row(
                             children: [
                               Expanded(
-                                child: OutlinedButton.icon(
+                                child: ShadButton.outline(
                                   onPressed: busy ? null : _testConnection,
-                                  icon: const Icon(Icons.wifi_tethering),
-                                  label: const Text('Uji Koneksi'),
+                                  leading: const Icon(Icons.wifi_tethering),
+                                  child: const Text('Uji Koneksi'),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: FilledButton.icon(
+                                child: ShadButton(
                                   onPressed: busy ? null : () => _saveForm(),
-                                  icon: const Icon(Icons.save_outlined),
-                                  label: const Text('Simpan'),
+                                  leading: const Icon(Icons.save_outlined),
+                                  child: const Text('Simpan'),
                                 ),
                               ),
                             ],
@@ -420,7 +423,9 @@ class _GoogleSheetsSettingsScreenState
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -442,24 +447,27 @@ class _GoogleSheetsSettingsScreenState
                             ),
                           ),
                           const SizedBox(height: 12),
-                          FilledButton.tonalIcon(
+                          ShadButton.outline(
                             onPressed: busy ? null : _syncAll,
-                            icon: const Icon(Icons.cloud_upload_outlined),
-                            label:
-                                const Text('Kirim Semua Data ke Google Sheet'),
+                            leading: const Icon(Icons.cloud_upload_outlined),
+                            child: const Text(
+                              'Kirim Semua Data ke Google Sheet',
+                            ),
                           ),
                           const SizedBox(height: 8),
-                          OutlinedButton.icon(
+                          ShadButton.outline(
                             onPressed: busy ? null : _pullProducts,
-                            icon: const Icon(Icons.cloud_download_outlined),
-                            label: const Text('Tarik Produk dari Google Sheet'),
+                            leading: const Icon(Icons.cloud_download_outlined),
+                            child: const Text('Tarik Produk dari Google Sheet'),
                           ),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Card(
+                  ShadCard(
+                    width: double.infinity,
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -487,10 +495,10 @@ class _GoogleSheetsSettingsScreenState
                           Row(
                             children: [
                               Expanded(
-                                child: FilledButton.tonalIcon(
+                                child: ShadButton.outline(
                                   onPressed: _copyScript,
-                                  icon: const Icon(Icons.copy),
-                                  label: const Text('Salin Apps Script'),
+                                  leading: const Icon(Icons.copy),
+                                  child: const Text('Salin Apps Script'),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -521,8 +529,12 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = settings.isConfigured;
-    final color = active ? Colors.green : Colors.grey;
-    return Card(
+    final theme = Theme.of(context);
+    final color =
+        active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
+    return ShadCard(
+      width: double.infinity,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/transaction.dart';
 import '../providers/cart_provider.dart';
@@ -84,84 +85,83 @@ class _CartScreenState extends State<CartScreen> {
 
   Widget _buildChannelCard(CartProvider cart) => Form(
         key: _channelFormKey,
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<SalesChannel>(
-                  value: _selectedChannel,
-                  decoration: const InputDecoration(
-                    labelText: 'Saluran penjualan',
-                    border: OutlineInputBorder(),
+        child: ShadCard(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<SalesChannel>(
+                value: _selectedChannel,
+                decoration: const InputDecoration(
+                  labelText: 'Saluran penjualan',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: SalesChannel.values
+                    .map(
+                      (channel) => DropdownMenuItem(
+                        value: channel,
+                        child: Text(channel.label),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _ratesLoading || cart.isCheckingOut
+                    ? null
+                    : (channel) {
+                        if (channel != null) _selectChannel(channel, cart);
+                      },
+              ),
+              if (_ratesLoading) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              if (_ratesError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Tarif default gagal dimuat: $_ratesError. Masukkan tarif transaksi secara manual.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              if (_selectedChannel.isPlatform) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _commissionController,
+                  enabled: !cart.isCheckingOut,
+                  decoration: InputDecoration(
+                    labelText: 'Komisi ${_selectedChannel.label}',
+                    suffixText: '%',
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: SalesChannel.values
-                      .map(
-                        (channel) => DropdownMenuItem(
-                          value: channel,
-                          child: Text(channel.label),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: _ratesLoading || cart.isCheckingOut
-                      ? null
-                      : (channel) {
-                          if (channel != null) _selectChannel(channel, cart);
-                        },
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: _validateCommissionRate,
+                  onChanged: (value) {
+                    final rate = _parseCommissionRate(value);
+                    if (rate != null) {
+                      cart.setSalesChannel(_selectedChannel, rate);
+                    }
+                  },
                 ),
-                if (_ratesLoading) ...[
-                  const SizedBox(height: 8),
-                  const LinearProgressIndicator(),
-                ],
-                if (_ratesError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Tarif default gagal dimuat: $_ratesError. Masukkan tarif transaksi secara manual.',
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-                ],
-                if (_selectedChannel.isPlatform) ...[
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _commissionController,
-                    enabled: !cart.isCheckingOut,
-                    decoration: InputDecoration(
-                      labelText: 'Komisi ${_selectedChannel.label}',
-                      suffixText: '%',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    validator: _validateCommissionRate,
-                    onChanged: (value) {
-                      final rate = _parseCommissionRate(value);
-                      if (rate != null) {
-                        cart.setSalesChannel(_selectedChannel, rate);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Harga platform dihitung gross-up agar setelah komisi, pendapatan mendekati harga jual biasa.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  _summaryLine('Harga jual biasa', cart.baseTotal),
-                  _summaryLine('Komisi platform', cart.platformFee),
-                  _summaryLine('Pendapatan bersih', cart.netTotal, bold: true),
-                ],
+                const SizedBox(height: 8),
+                Text(
+                  'Harga platform dihitung gross-up agar setelah komisi, pendapatan mendekati harga jual biasa.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                _summaryLine('Harga jual biasa', cart.baseTotal),
+                _summaryLine('Komisi platform', cart.platformFee),
+                _summaryLine('Pendapatan bersih', cart.netTotal, bold: true),
               ],
-            ),
+            ],
           ),
         ),
       );
 
-  Widget _summaryLine(String label, double amount, {bool bold = false}) => Padding(
+  Widget _summaryLine(String label, double amount, {bool bold = false}) =>
+      Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -272,7 +272,8 @@ class _CartScreenState extends State<CartScreen> {
                   ));
                 } catch (error) {
                   messenger.showSnackBar(
-                    SnackBar(content: Text('Rincian kasir gagal dicetak: $error')),
+                    SnackBar(
+                        content: Text('Rincian kasir gagal dicetak: $error')),
                   );
                 }
               },
@@ -410,124 +411,123 @@ class _CartScreenState extends State<CartScreen> {
               itemBuilder: (context, index) {
                 if (index == 0) return _buildChannelCard(cart);
                 final line = cart.lines[index - 1];
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    line.product.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 16,
-                                    ),
+                return ShadCard(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  line.product.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 16,
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    line.product.sku,
-                                    style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Hapus produk',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: cart.isCheckingOut
-                                  ? null
-                                  : () => cart.removeProduct(line.product.id),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Harga jual: ${formatCurrency(line.product.price)}',
-                                  ),
-                                  if (cart.salesChannel.isPlatform)
-                                    Text(
-                                      'Harga ${cart.salesChannel.label}: ${formatCurrency(cart.unitPrice(line.product))}',
-                                    ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Stok: ${line.product.stock}',
-                                    style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Kurangi jumlah',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: cart.isCheckingOut
-                                  ? null
-                                  : () => cart.decrementQty(line.product.id),
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                            SizedBox(
-                              width: 28,
-                              child: Text(
-                                '${line.qty}',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16,
                                 ),
-                              ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  line.product.sku,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'Tambah jumlah',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: !cart.isCheckingOut &&
-                                      line.qty < line.product.stock
-                                  ? () => cart.incrementQty(line.product.id)
-                                  : null,
-                              icon: const Icon(Icons.add_circle_outline),
+                          ),
+                          IconButton(
+                            tooltip: 'Hapus produk',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: cart.isCheckingOut
+                                ? null
+                                : () => cart.removeProduct(line.product.id),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Harga jual: ${formatCurrency(line.product.price)}',
+                                ),
+                                if (cart.salesChannel.isPlatform)
+                                  Text(
+                                    'Harga ${cart.salesChannel.label}: ${formatCurrency(cart.unitPrice(line.product))}',
+                                  ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Stok: ${line.product.stock}',
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        const Divider(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Subtotal',
-                              style: TextStyle(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            Text(
-                              formatCurrency(cart.lineSubtotal(line)),
+                          ),
+                          IconButton(
+                            tooltip: 'Kurangi jumlah',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: cart.isCheckingOut
+                                ? null
+                                : () => cart.decrementQty(line.product.id),
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          SizedBox(
+                            width: 28,
+                            child: Text(
+                              '${line.qty}',
+                              textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
+                                fontSize: 16,
                               ),
                             ),
-                          ],
-                        ),
-                      ],
-                    ),
+                          ),
+                          IconButton(
+                            tooltip: 'Tambah jumlah',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: !cart.isCheckingOut &&
+                                    line.qty < line.product.stock
+                                ? () => cart.incrementQty(line.product.id)
+                                : null,
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Subtotal',
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            formatCurrency(cart.lineSubtotal(line)),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 );
               },
@@ -535,72 +535,71 @@ class _CartScreenState extends State<CartScreen> {
       bottomNavigationBar: cart.isEmpty
           ? null
           : SafeArea(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  border: Border(
-                    top: BorderSide(color: colors.outlineVariant),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          cart.salesChannel.isPlatform
-                              ? 'Total order platform (${cart.itemCount} item)'
-                              : 'Total (${cart.itemCount} item)',
-                          style: TextStyle(color: colors.onSurfaceVariant),
-                        ),
-                        Text(
-                          formatCurrency(cart.total),
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.bold,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: ShadCard(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            cart.salesChannel.isPlatform
+                                ? 'Total order platform (${cart.itemCount} item)'
+                                : 'Total (${cart.itemCount} item)',
+                            style: TextStyle(color: colors.onSurfaceVariant),
+                          ),
+                          Text(
+                            formatCurrency(cart.total),
+                            style: const TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (cart.salesChannel.isPlatform) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            'Diterima setelah komisi: ${formatCurrency(cart.netTotal)}',
+                            style: TextStyle(color: colors.onSurfaceVariant),
                           ),
                         ),
                       ],
-                    ),
-                    if (cart.salesChannel.isPlatform) ...[
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          'Diterima setelah komisi: ${formatCurrency(cart.netTotal)}',
-                          style: TextStyle(color: colors.onSurfaceVariant),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ShadButton(
+                          width: double.infinity,
+                          onPressed: cart.isCheckingOut
+                              ? null
+                              : () => _requestPayment(context, cart),
+                          leading: cart.isCheckingOut
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: colors.onPrimary,
+                                  ),
+                                )
+                              : const Icon(Icons.check_circle_outline),
+                          child: Text(
+                            cart.isCheckingOut
+                                ? 'Memproses...'
+                                : cart.salesChannel.isPlatform
+                                    ? 'Catat penjualan ${cart.salesChannel.label}'
+                                    : 'Checkout',
+                          ),
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: cart.isCheckingOut
-                            ? null
-                            : () => _requestPayment(context, cart),
-                        icon: cart.isCheckingOut
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.onPrimary,
-                                ),
-                              )
-                            : const Icon(Icons.check_circle_outline),
-                        label: Text(
-                          cart.isCheckingOut
-                              ? 'Memproses...'
-                              : cart.salesChannel.isPlatform
-                                  ? 'Catat penjualan ${cart.salesChannel.label}'
-                                  : 'Checkout',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

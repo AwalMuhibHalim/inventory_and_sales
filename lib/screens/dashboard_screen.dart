@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/inventory_provider.dart';
@@ -84,8 +85,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     if (!mounted) return;
-    auth.logout();
-    await auth.initialize();
+    try {
+      await auth.logout();
+      await auth.initialize();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sesi gagal diperbarui: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _editLowStockThreshold(int currentThreshold) async {
@@ -238,18 +247,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
+                  child: ShadButton(
+                    width: double.infinity,
                     onPressed: widget.onCreateTransaction,
-                    icon: const Icon(Icons.add_shopping_cart_rounded),
-                    label: const Text('Transaksi baru'),
+                    leading: const Icon(Icons.add_shopping_cart_rounded),
+                    child: const Text('Transaksi baru'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: ShadButton.outline(
+                    width: double.infinity,
                     onPressed: widget.onManageInventory,
-                    icon: const Icon(Icons.inventory_2_outlined),
-                    label: const Text('Kelola stok'),
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    child: const Text('Kelola stok'),
                   ),
                 ),
               ],
@@ -487,10 +498,9 @@ class _StatCard extends StatelessWidget {
   final Color accent;
 
   @override
-  Widget build(BuildContext context) => Card(
-        elevation: 1,
-        shadowColor: const Color(0xFF573A31).withValues(alpha: 0.08),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+  Widget build(BuildContext context) => ShadCard(
+        width: double.infinity,
+        padding: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 13, 10, 12),
           child: Column(
@@ -548,22 +558,45 @@ class _SettingCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          leading: CircleAvatar(
-            backgroundColor: accent.withValues(alpha: 0.14),
-            child: Icon(icon, color: accent),
+  Widget build(BuildContext context) => ShadCard(
+        width: double.infinity,
+        padding: EdgeInsets.zero,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: accent.withValues(alpha: 0.14),
+                    child: Icon(icon, color: accent),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.chevron_right_rounded),
+                ],
+              ),
+            ),
           ),
-          title:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle:
-              Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: onTap,
         ),
       );
 }
