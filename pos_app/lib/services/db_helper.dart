@@ -454,6 +454,145 @@ class DBHelper {
     );
   }
 
+  Future<SaleTransaction> completeScheduledOrder(String id) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final orderRows = await txn.query(
+        'scheduled_orders',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (orderRows.isEmpty) {
+        throw StateError('Pesanan terjadwal tidak ditemukan');
+      }
+
+      final order = ScheduledOrder.fromMap(orderRows.first);
+      final transactionId = 'scheduled-${order.id}';
+      if (order.status == 'completed') {
+        final transactionRows = await txn.query(
+          'transactions',
+          where: 'id = ?',
+          whereArgs: [transactionId],
+          limit: 1,
+        );
+        if (transactionRows.isEmpty) {
+          throw StateError('Pesanan sudah selesai tanpa transaksi penjualan');
+        }
+        final itemRows = await txn.query(
+          'transaction_items',
+          where: 'transaction_id = ?',
+          whereArgs: [transactionId],
+        );
+        return SaleTransaction.fromMap(
+          transactionRows.first,
+          itemRows.map(TransactionItem.fromMap).toList(),
+        );
+      }
+      if (order.status != 'pending') {
+        throw StateError('Pesanan yang dibatalkan tidak dapat diselesaikan');
+      }
+
+      final salesChannel = SalesChannel.fromValue(order.salesChannel);
+      if (!order.commissionRate.isFinite ||
+          order.commissionRate < 0 ||
+          order.commissionRate >= 100 ||
+          (!salesChannel.isPlatform && order.commissionRate != 0)) {
+        throw StateError('Persentase komisi platform tidak valid');
+      }
+      if (!order.total.isFinite ||
+          order.total < 0 ||
+          !order.shippingCost.isFinite ||
+          order.shippingCost < 0 ||
+          !order.grandTotal.isFinite) {
+        throw StateError('Total pesanan tidak valid');
+      }
+      if (order.items.isEmpty) {
+        throw StateError('Pesanan tidak memiliki produk');
+      }
+
+      final transactionItems = <TransactionItem>[];
+      for (final orderItem in order.items) {
+        if (!orderItem.price.isFinite ||
+            orderItem.price < 0 ||
+            orderItem.qty <= 0) {
+          throw StateError('Rincian produk dalam pesanan tidak valid');
+        }
+        final productRows = await txn.query(
+          'products',
+          where: 'id = ?',
+          whereArgs: [orderItem.productId],
+          limit: 1,
+        );
+        if (productRows.isEmpty) {
+          throw StateError(
+              'Produk ${orderItem.productName} tidak lagi tersedia');
+        }
+        final product = Product.fromMap(productRows.first);
+        if (product.stock < orderItem.qty) {
+          throw StateError(
+            'Stok ${product.name} tidak cukup (tersedia ${product.stock})',
+          );
+        }
+        if (product.costPrice != null &&
+            (!product.costPrice!.isFinite || product.costPrice! < 0)) {
+          throw StateError('HPP produk ${product.name} tidak valid');
+        }
+        transactionItems.add(
+          TransactionItem(
+            productId: orderItem.productId,
+            productName: product.name,
+            price: orderItem.price,
+            costPrice: product.costPrice,
+            qty: orderItem.qty,
+          ),
+        );
+      }
+
+      final total = transactionItems.fold<double>(
+        0,
+        (sum, item) => sum + item.subtotal,
+      );
+      if (!total.isFinite || (total - order.total).abs() > 0.01) {
+        throw StateError('Total rincian pesanan tidak sesuai');
+      }
+
+      final transaction = SaleTransaction(
+        id: transactionId,
+        date: DateTime.now(),
+        total: order.total,
+        amountPaid: order.grandTotal,
+        salesChannel: salesChannel,
+        commissionRate: order.commissionRate,
+        platformFee: salesChannel.isPlatform
+            ? (order.total * order.commissionRate / 100).roundToDouble()
+            : 0,
+        items: transactionItems,
+      );
+      await txn.insert('transactions', transaction.toMap());
+      for (final item in transactionItems) {
+        await txn.insert('transaction_items', item.toMap(transactionId));
+        final changed = await txn.rawUpdate(
+          'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+          [item.qty, item.productId, item.qty],
+        );
+        if (changed != 1) {
+          throw StateError('Stok ${item.productName} berubah. Coba lagi.');
+        }
+      }
+      final changed = await txn.update(
+        'scheduled_orders',
+        {'status': 'completed'},
+        where: 'id = ? AND status = ?',
+        whereArgs: [order.id, 'pending'],
+      );
+      if (changed != 1) {
+        throw StateError('Status pesanan berubah. Muat ulang daftar pesanan.');
+      }
+      return transaction;
+    });
+  }
+
   Future<void> deleteScheduledOrder(String id) async {
     final db = await database;
     await db.delete('scheduled_orders', where: 'id = ?', whereArgs: [id]);

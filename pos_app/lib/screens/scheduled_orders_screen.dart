@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/scheduled_order.dart';
+import '../models/transaction.dart';
+import '../providers/inventory_provider.dart';
+import '../providers/sync_provider.dart';
 import '../services/db_helper.dart';
 import '../services/scheduled_order_document_service.dart';
 import '../utils/formatters.dart';
@@ -16,6 +22,7 @@ class ScheduledOrdersScreen extends StatefulWidget {
 
 class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
   late Future<List<ScheduledOrder>> _future;
+  final Set<String> _updatingOrderIds = {};
 
   @override
   void initState() {
@@ -30,8 +37,59 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
   }
 
   Future<void> _setStatus(ScheduledOrder order, String status) async {
-    await DBHelper.instance.updateScheduledOrderStatus(order.id, status);
-    await _refresh();
+    if (_updatingOrderIds.contains(order.id)) return;
+    setState(() => _updatingOrderIds.add(order.id));
+    try {
+      if (status == 'completed') {
+        final SaleTransaction transaction;
+        try {
+          transaction =
+              await DBHelper.instance.completeScheduledOrder(order.id);
+        } catch (error) {
+          _showActionError('Pesanan gagal diselesaikan', error);
+          return;
+        }
+        if (!mounted) return;
+
+        unawaited(
+          context.read<SyncProvider>().syncTransactionInBackground(transaction),
+        );
+        Object? inventoryRefreshError;
+        try {
+          await context.read<InventoryProvider>().loadProducts();
+        } catch (error) {
+          inventoryRefreshError = error;
+        }
+        try {
+          await _refresh();
+        } catch (error) {
+          _showActionError('Daftar pesanan gagal dimuat ulang', error);
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pesanan selesai dan masuk ke riwayat transaksi.'),
+          ),
+        );
+        if (inventoryRefreshError != null) {
+          _showActionError(
+            'Transaksi tersimpan, tetapi stok di tampilan gagal diperbarui',
+            inventoryRefreshError,
+          );
+        }
+        return;
+      }
+
+      await DBHelper.instance.updateScheduledOrderStatus(order.id, status);
+      if (!mounted) return;
+      await _refresh();
+    } catch (error) {
+      _showActionError('Pesanan gagal diperbarui', error);
+    } finally {
+      if (mounted) {
+        setState(() => _updatingOrderIds.remove(order.id));
+      }
+    }
   }
 
   Future<void> _printOrder(ScheduledOrder order) async {
@@ -161,6 +219,7 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
               padding: const EdgeInsets.all(12),
               children: orders.map((order) {
                 final pending = order.status == 'pending';
+                final updating = _updatingOrderIds.contains(order.id);
                 return Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -241,17 +300,27 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
                             children: [
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: () =>
-                                      _setStatus(order, 'cancelled'),
+                                  onPressed: updating
+                                      ? null
+                                      : () => _setStatus(order, 'cancelled'),
                                   child: const Text('Batalkan'),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: FilledButton(
-                                  onPressed: () =>
-                                      _setStatus(order, 'completed'),
-                                  child: const Text('Selesai'),
+                                  onPressed: updating
+                                      ? null
+                                      : () => _setStatus(order, 'completed'),
+                                  child: updating
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Text('Selesai'),
                                 ),
                               ),
                             ],

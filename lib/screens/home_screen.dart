@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../providers/appearance_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/font_scale_provider.dart';
-import '../services/db_helper.dart';
 import '../services/scheduled_order_notification_service.dart';
 import '../theme/pos_theme.dart';
 
@@ -25,8 +28,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _backgroundSettingKey = 'home_background_color';
-  static const _defaultBackgroundColor = PosTheme.canvas;
+  static const _chromeAnimationDuration = Duration(milliseconds: 220);
   static const _backgroundColors = <Color>[
     PosTheme.canvas,
     Color(0xFFF0F4EF),
@@ -41,7 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int _historyRevision = 0;
   int _reportRevision = 0;
   int _dashboardRevision = 0;
-  Color _backgroundColor = _defaultBackgroundColor;
+  bool _chromeVisible = true;
+  Timer? _chromeTimer;
 
   @override
   void initState() {
@@ -57,21 +60,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _chromeTimer?.cancel();
     ScheduledOrderNotificationService.instance.dispose();
     super.dispose();
   }
 
   Future<void> _loadBackgroundColor() async {
     try {
-      final saved = await DBHelper.instance.getAppSetting(
-        _backgroundSettingKey,
-      );
-      final color = saved == null ? null : _parseHexColor(saved);
-      if (saved != null && color == null) {
-        throw const FormatException('Warna latar tersimpan tidak valid.');
-      }
-
-      if (mounted && color != null) setState(() => _backgroundColor = color);
+      await context.read<AppearanceProvider>().load();
     } on Exception catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -168,14 +164,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _chooseBackgroundColor() async {
-    final controller =
-        TextEditingController(text: _colorToHex(_backgroundColor));
-    Color? selectedColor = _backgroundColor;
+    final appearance = context.read<AppearanceProvider>();
+    final controller = TextEditingController(
+      text: AppearanceProvider.colorToHex(appearance.backgroundColor),
+    );
+    Color? selectedColor = appearance.backgroundColor;
     final color = await showDialog<Color>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Warna latar beranda'),
+          title: const Text('Warna latar aplikasi'),
           content: SizedBox(
             width: 360,
             child: Column(
@@ -202,7 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     return InkWell(
                       onTap: () => setDialogState(() {
                         selectedColor = color;
-                        controller.text = _colorToHex(color);
+                        controller.text = AppearanceProvider.colorToHex(color);
                       }),
                       borderRadius: BorderRadius.circular(24),
                       child: Container(
@@ -236,11 +234,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     border: OutlineInputBorder(),
                   ),
                   onChanged: (value) => setDialogState(() {
-                    selectedColor = _parseHexColor(value);
+                    selectedColor = AppearanceProvider.parseHexColor(value);
                   }),
                 ),
                 Text(
-                  'Contoh: #FFF5ED. Warna diterapkan pada latar beranda dan tersimpan di perangkat ini.',
+                  'Contoh: #FFF5ED. Warna diterapkan ke semua layar dan tersimpan di perangkat ini.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -265,11 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (color == null || !mounted) return;
     try {
-      await DBHelper.instance.setAppSetting(
-        _backgroundSettingKey,
-        _colorToHex(color),
-      );
-      if (mounted) setState(() => _backgroundColor = color);
+      await appearance.setBackgroundColor(color);
     } on Exception catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -278,15 +272,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
   }
-
-  Color? _parseHexColor(String value) {
-    final hex = value.trim().replaceFirst('#', '');
-    if (!RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(hex)) return null;
-    return Color(0xFF000000 | int.parse(hex, radix: 16));
-  }
-
-  String _colorToHex(Color color) =>
-      '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
 
   void _onTransactionCompleted() {
     if (!mounted) return;
@@ -310,7 +295,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _selectDestination(int index, {required bool isAdmin}) {
+    _chromeTimer?.cancel();
     setState(() {
+      _chromeVisible = true;
       _index = index;
       if (isAdmin) {
         if (index == 0) _dashboardRevision++;
@@ -323,17 +310,36 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical ||
+        notification is! UserScrollNotification) {
+      return false;
+    }
+
+    _chromeTimer?.cancel();
+    if (notification.direction == ScrollDirection.idle) {
+      _chromeTimer = Timer(const Duration(milliseconds: 850), () {
+        if (mounted && !_chromeVisible) {
+          setState(() => _chromeVisible = true);
+        }
+      });
+    } else if (_chromeVisible) {
+      setState(() => _chromeVisible = false);
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user!;
-    final foregroundColor = _backgroundColor.computeLuminance() < 0.35
-        ? Colors.white
-        : PosTheme.ink;
+    final backgroundColor = context.watch<AppearanceProvider>().backgroundColor;
+    final foregroundColor =
+        backgroundColor.computeLuminance() < 0.35 ? Colors.white : PosTheme.ink;
     final screens = user.isAdmin
         ? [
             DashboardScreen(
               key: ValueKey('dashboard-$_dashboardRevision'),
-              backgroundColor: _backgroundColor,
+              backgroundColor: backgroundColor,
               onCreateTransaction: () =>
                   _selectDestination(2, isAdmin: user.isAdmin),
               onManageInventory: () =>
@@ -402,126 +408,190 @@ class _HomeScreenState extends State<HomeScreen> {
     final selectedIndex = _index < screens.length ? _index : 0;
 
     return Scaffold(
-      backgroundColor: _backgroundColor,
+      backgroundColor: backgroundColor,
       body: Column(
         children: [
           SafeArea(
             bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-              child: ShadCard(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+            child: AnimatedSize(
+              duration: _chromeAnimationDuration,
+              curve: Curves.easeInOut,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: _chromeAnimationDuration,
+                transitionBuilder: (child, animation) => SizeTransition(
+                  sizeFactor: animation,
+                  axisAlignment: -1,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, -0.08),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 22,
-                      backgroundColor:
-                          Theme.of(context).colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.cake_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Dessert POS',
-                            style: TextStyle(
-                              color: foregroundColor,
-                              fontWeight: FontWeight.w700,
-                            ),
+                child: _chromeVisible
+                    ? Padding(
+                        key: const ValueKey('header-visible'),
+                        padding: const EdgeInsets.fromLTRB(12, 3, 8, 3),
+                        child: ShadCard(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 2,
                           ),
-                          Text(
-                            '${user.username} • ${user.isAdmin ? 'Admin' : 'Kasir'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: foregroundColor.withValues(alpha: 0.72),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PopupMenuButton<_AppearanceOption>(
-                      tooltip: 'Atur tampilan',
-                      icon: Icon(Icons.tune_rounded, color: foregroundColor),
-                      onSelected: (option) {
-                        switch (option) {
-                          case _AppearanceOption.backgroundColor:
-                            _chooseBackgroundColor();
-                          case _AppearanceOption.fontSize:
-                            _chooseFontScale();
-                        }
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: _AppearanceOption.backgroundColor,
                           child: Row(
                             children: [
-                              Icon(Icons.palette_outlined),
-                              SizedBox(width: 12),
-                              Text('Warna latar'),
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
+                                child: Icon(
+                                  Icons.cake_rounded,
+                                  size: 19,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Dessert POS',
+                                      style: TextStyle(
+                                        color: foregroundColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${user.username} • ${user.isAdmin ? 'Admin' : 'Kasir'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: foregroundColor.withValues(
+                                          alpha: 0.72,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<_AppearanceOption>(
+                                tooltip: 'Atur tampilan',
+                                icon: Icon(
+                                  Icons.tune_rounded,
+                                  color: foregroundColor,
+                                ),
+                                onSelected: (option) {
+                                  switch (option) {
+                                    case _AppearanceOption.backgroundColor:
+                                      _chooseBackgroundColor();
+                                    case _AppearanceOption.fontSize:
+                                      _chooseFontScale();
+                                  }
+                                },
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: _AppearanceOption.backgroundColor,
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.palette_outlined),
+                                        SizedBox(width: 12),
+                                        Text('Warna latar semua layar'),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _AppearanceOption.fontSize,
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.text_fields_rounded),
+                                        SizedBox(width: 12),
+                                        Text('Ukuran teks'),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              IconButton(
+                                tooltip: 'Keluar',
+                                onPressed: _logout,
+                                icon: Icon(
+                                  Icons.logout,
+                                  color: foregroundColor,
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                        PopupMenuItem(
-                          value: _AppearanceOption.fontSize,
-                          child: Row(
-                            children: [
-                              Icon(Icons.text_fields_rounded),
-                              SizedBox(width: 12),
-                              Text('Ukuran teks'),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      tooltip: 'Keluar',
-                      onPressed: _logout,
-                      icon: Icon(Icons.logout, color: foregroundColor),
-                    ),
-                  ],
-                ),
+                      )
+                    : const SizedBox(
+                        key: ValueKey('header-hidden'),
+                      ),
               ),
             ),
           ),
           Expanded(
-            child: IndexedStack(index: selectedIndex, children: screens),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handleScrollNotification,
+              child: IndexedStack(index: selectedIndex, children: screens),
+            ),
           ),
-          NavigationBarTheme(
-            data: NavigationBarThemeData(
-              labelTextStyle: WidgetStatePropertyAll(
-                TextStyle(
-                  color: foregroundColor,
-                  fontSize: 11,
+          AnimatedSize(
+            duration: _chromeAnimationDuration,
+            curve: Curves.easeInOut,
+            alignment: Alignment.bottomCenter,
+            child: AnimatedSwitcher(
+              duration: _chromeAnimationDuration,
+              transitionBuilder: (child, animation) => SizeTransition(
+                sizeFactor: animation,
+                axisAlignment: 1,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.08),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
                 ),
               ),
-              iconTheme: WidgetStatePropertyAll(
-                IconThemeData(color: foregroundColor),
-              ),
-            ),
-            child: NavigationBar(
-              backgroundColor: _backgroundColor,
-              indicatorColor: Color.lerp(
-                _backgroundColor,
-                Theme.of(context).colorScheme.primary,
-                0.18,
-              ),
-              selectedIndex: selectedIndex,
-              labelBehavior: user.isAdmin
-                  ? NavigationDestinationLabelBehavior.onlyShowSelected
-                  : NavigationDestinationLabelBehavior.alwaysShow,
-              onDestinationSelected: (index) =>
-                  _selectDestination(index, isAdmin: user.isAdmin),
-              destinations: destinations,
+              child: _chromeVisible
+                  ? NavigationBarTheme(
+                      key: const ValueKey('navigation-visible'),
+                      data: NavigationBarThemeData(
+                        height: 64,
+                        labelTextStyle: WidgetStatePropertyAll(
+                          TextStyle(
+                            color: foregroundColor,
+                            fontSize: 10,
+                          ),
+                        ),
+                        iconTheme: WidgetStatePropertyAll(
+                          IconThemeData(color: foregroundColor),
+                        ),
+                      ),
+                      child: NavigationBar(
+                        backgroundColor: backgroundColor,
+                        indicatorColor: Color.lerp(
+                          backgroundColor,
+                          Theme.of(context).colorScheme.primary,
+                          0.18,
+                        ),
+                        selectedIndex: selectedIndex,
+                        labelBehavior: user.isAdmin
+                            ? NavigationDestinationLabelBehavior
+                                .onlyShowSelected
+                            : NavigationDestinationLabelBehavior.alwaysShow,
+                        onDestinationSelected: (index) =>
+                            _selectDestination(index, isAdmin: user.isAdmin),
+                        destinations: destinations,
+                      ),
+                    )
+                  : SizedBox(
+                      key: const ValueKey('navigation-hidden'),
+                      height: MediaQuery.paddingOf(context).bottom,
+                    ),
             ),
           ),
         ],

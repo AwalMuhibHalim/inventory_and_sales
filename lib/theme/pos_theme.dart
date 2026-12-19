@@ -8,13 +8,19 @@ class PosTheme {
   static const mint = Color(0xFFE2F1EB);
   static const border = Color(0xFFE6E8E2);
 
-  static final ThemeData light = _buildMaterialTheme();
-  static final ShadThemeData components = _buildShadTheme();
-
-  static ThemeData _buildMaterialTheme() {
+  static ThemeData light({Color backgroundColor = canvas}) {
+    final isDarkBackground = backgroundColor.computeLuminance() < 0.35;
+    final foreground = isDarkBackground ? Colors.white : ink;
+    final actionColor = isDarkBackground ? const Color(0xFF83DDBB) : pine;
+    final cardSurface = isDarkBackground
+        ? Color.lerp(backgroundColor, Colors.white, 0.1)!
+        : Colors.white;
+    final borderColor =
+        isDarkBackground ? Colors.white.withValues(alpha: 0.2) : border;
     final scheme = ColorScheme.fromSeed(
       seedColor: pine,
-      surface: canvas,
+      brightness: isDarkBackground ? Brightness.dark : Brightness.light,
+      surface: backgroundColor,
     ).copyWith(
       primary: pine,
       onPrimary: Colors.white,
@@ -23,21 +29,27 @@ class PosTheme {
       secondary: const Color(0xFFB85F55),
       onSecondary: Colors.white,
       tertiary: const Color(0xFFD49A43),
-      surface: canvas,
-      onSurface: ink,
-      surfaceContainerLow: const Color(0xFFF1F0EA),
-      outline: const Color(0xFFD5D9D2),
-      outlineVariant: border,
+      surface: backgroundColor,
+      onSurface: foreground,
+      onSurfaceVariant: foreground.withValues(alpha: 0.72),
+      surfaceContainerLow: Color.lerp(
+        backgroundColor,
+        foreground,
+        isDarkBackground ? 0.12 : 0.035,
+      )!,
+      outline: borderColor,
+      outlineVariant: borderColor,
     );
     final textTheme = Typography.material2021().black.apply(
           fontFamily: 'Geist',
-          bodyColor: ink,
-          displayColor: ink,
+          bodyColor: foreground,
+          displayColor: foreground,
         );
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      brightness: isDarkBackground ? Brightness.dark : Brightness.light,
       fontFamily: 'Geist',
       textTheme: textTheme.copyWith(
         headlineLarge: textTheme.headlineLarge?.copyWith(
@@ -53,10 +65,10 @@ class PosTheme {
           letterSpacing: -0.2,
         ),
       ),
-      scaffoldBackgroundColor: canvas,
-      appBarTheme: const AppBarTheme(
+      scaffoldBackgroundColor: backgroundColor,
+      appBarTheme: AppBarTheme(
         centerTitle: false,
-        backgroundColor: canvas,
+        backgroundColor: backgroundColor,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -64,37 +76,37 @@ class PosTheme {
           fontFamily: 'Geist',
           fontSize: 21,
           fontWeight: FontWeight.w700,
-          color: ink,
+          color: foreground,
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: cardSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: borderColor),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: cardSurface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: borderColor),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: borderColor),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: pine, width: 1.6),
+          borderSide: BorderSide(color: actionColor, width: 1.6),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
@@ -117,8 +129,8 @@ class PosTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
-          foregroundColor: pine,
-          side: const BorderSide(color: border),
+          foregroundColor: actionColor,
+          side: BorderSide(color: borderColor),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(15),
           ),
@@ -126,7 +138,7 @@ class PosTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: pine,
+          foregroundColor: actionColor,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -139,18 +151,18 @@ class PosTheme {
           borderRadius: BorderRadius.circular(18),
         ),
       ),
-      navigationBarTheme: const NavigationBarThemeData(
-        height: 76,
-        backgroundColor: Colors.white,
+      navigationBarTheme: NavigationBarThemeData(
+        height: 64,
+        backgroundColor: backgroundColor,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: mint,
+        indicatorColor: Color.lerp(backgroundColor, pine, 0.18),
         elevation: 0,
         labelTextStyle: WidgetStatePropertyAll(
           TextStyle(fontFamily: 'Geist', fontWeight: FontWeight.w600),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: Colors.white,
+        backgroundColor: cardSurface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
@@ -167,8 +179,8 @@ class PosTheme {
           borderRadius: BorderRadius.circular(14),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: border,
+      dividerTheme: DividerThemeData(
+        color: borderColor,
         thickness: 1,
         space: 1,
       ),
@@ -183,43 +195,57 @@ class PosTheme {
     );
   }
 
-  static ShadThemeData _buildShadTheme() => ShadThemeData(
-        brightness: Brightness.light,
-        colorScheme: const ShadGreenColorScheme.light(
-          background: canvas,
-          foreground: ink,
-          card: Colors.white,
-          cardForeground: ink,
-          popover: Colors.white,
-          popoverForeground: ink,
-          primary: pine,
-          primaryForeground: Colors.white,
-          secondary: mint,
-          secondaryForeground: Color(0xFF124B3E),
-          muted: Color(0xFFF1F0EA),
-          mutedForeground: Color(0xFF69736F),
-          accent: mint,
-          accentForeground: Color(0xFF124B3E),
-          destructive: Color(0xFFB93838),
-          destructiveForeground: Colors.white,
-          border: border,
-          input: border,
-          ring: pine,
-          selection: Color(0xFFB8DCCB),
-        ),
-        radius: BorderRadius.circular(15),
-        cardTheme: ShadCardTheme(
-          backgroundColor: Colors.white,
-          radius: BorderRadius.circular(20),
-          padding: const EdgeInsets.all(18),
-          border: ShadBorder.all(color: border, width: 1),
-          shadows: const [
-            BoxShadow(
-              color: Color(0x080E382E),
-              blurRadius: 16,
-              offset: Offset(0, 5),
-            ),
-          ],
-        ),
-      );
+  static ShadThemeData components({Color backgroundColor = canvas}) {
+    final isDarkBackground = backgroundColor.computeLuminance() < 0.35;
+    final foreground = isDarkBackground ? Colors.white : ink;
+    final actionColor = isDarkBackground ? const Color(0xFF83DDBB) : pine;
+    final cardSurface = isDarkBackground
+        ? Color.lerp(backgroundColor, Colors.white, 0.1)!
+        : Colors.white;
+    final borderColor =
+        isDarkBackground ? Colors.white.withValues(alpha: 0.2) : border;
+    return ShadThemeData(
+      brightness: isDarkBackground ? Brightness.dark : Brightness.light,
+      colorScheme: ShadGreenColorScheme.light(
+        background: backgroundColor,
+        foreground: foreground,
+        card: cardSurface,
+        cardForeground: foreground,
+        popover: cardSurface,
+        popoverForeground: foreground,
+        primary: pine,
+        primaryForeground: Colors.white,
+        secondary: mint,
+        secondaryForeground: Color(0xFF124B3E),
+        muted: Color.lerp(
+          backgroundColor,
+          foreground,
+          isDarkBackground ? 0.12 : 0.035,
+        )!,
+        mutedForeground: foreground.withValues(alpha: 0.72),
+        accent: mint,
+        accentForeground: Color(0xFF124B3E),
+        destructive: Color(0xFFB93838),
+        destructiveForeground: Colors.white,
+        border: borderColor,
+        input: borderColor,
+        ring: actionColor,
+        selection: Color(0xFFB8DCCB),
+      ),
+      radius: BorderRadius.circular(15),
+      cardTheme: ShadCardTheme(
+        backgroundColor: cardSurface,
+        radius: BorderRadius.circular(20),
+        padding: const EdgeInsets.all(18),
+        border: ShadBorder.all(color: borderColor, width: 1),
+        shadows: const [
+          BoxShadow(
+            color: Color(0x080E382E),
+            blurRadius: 16,
+            offset: Offset(0, 5),
+          ),
+        ],
+      ),
+    );
+  }
 }
