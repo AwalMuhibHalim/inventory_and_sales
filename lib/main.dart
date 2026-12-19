@@ -10,6 +10,8 @@ import 'providers/font_scale_provider.dart';
 import 'providers/inventory_provider.dart';
 import 'providers/sync_provider.dart';
 import 'screens/login_screen.dart';
+import 'services/backup_restore_service.dart';
+import 'services/db_helper.dart';
 import 'services/scheduled_sheet_sync.dart';
 import 'theme/pos_theme.dart';
 
@@ -17,6 +19,24 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('id_ID');
   await initializeScheduledSheetSync();
+  try {
+    await scheduleDailyAutomaticBackup();
+  } catch (error) {
+    debugPrint('Gagal menjadwalkan backup otomatis: $error');
+  }
+  try {
+    await BackupRestoreService().migrateLegacyAutomaticBackupToSharedStorage();
+  } catch (error) {
+    debugPrint('Gagal memindahkan backup lama ke Downloads: $error');
+    try {
+      await DBHelper.instance.setAppSetting(
+        BackupRestoreService.automaticBackupStatusSetting,
+        'Gagal memindahkan backup lama ke Downloads: $error',
+      );
+    } catch (statusError) {
+      debugPrint('Gagal menyimpan status migrasi backup: $statusError');
+    }
+  }
   runApp(const POSApp());
 }
 

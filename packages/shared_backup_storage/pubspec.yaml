@@ -1,0 +1,15 @@
+name: shared_backup_storage
+description: Shared Downloads storage for automatic POS backups on Android.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.10.0'
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.example.shared_backup_storage
+        pluginClass: SharedBackupStoragePlugin

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class PosTheme {
+  static const bodyFontFamily = 'Rajdhani';
+  static const displayFontFamily = 'Orbitron';
   static const canvas = Color(0xFFF7F6F1);
   static const ink = Color(0xFF202A27);
   static const pine = Color(0xFF176B58);
@@ -41,7 +43,7 @@ class PosTheme {
       outlineVariant: borderColor,
     );
     final textTheme = Typography.material2021().black.apply(
-          fontFamily: 'Geist',
+          fontFamily: bodyFontFamily,
           bodyColor: foreground,
           displayColor: foreground,
         );
@@ -50,19 +52,48 @@ class PosTheme {
       useMaterial3: true,
       colorScheme: scheme,
       brightness: isDarkBackground ? Brightness.dark : Brightness.light,
-      fontFamily: 'Geist',
+      fontFamily: bodyFontFamily,
       textTheme: textTheme.copyWith(
-        headlineLarge: textTheme.headlineLarge?.copyWith(
+        displayLarge: textTheme.displayLarge?.copyWith(
+          fontFamily: displayFontFamily,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.8,
+          letterSpacing: 0.1,
+        ),
+        displayMedium: textTheme.displayMedium?.copyWith(
+          fontFamily: displayFontFamily,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.1,
+        ),
+        headlineSmall: textTheme.headlineSmall?.copyWith(
+          fontFamily: displayFontFamily,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.1,
+        ),
+        headlineLarge: textTheme.headlineLarge?.copyWith(
+          fontFamily: displayFontFamily,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
         ),
         headlineMedium: textTheme.headlineMedium?.copyWith(
+          fontFamily: displayFontFamily,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.5,
+          letterSpacing: 0.2,
         ),
         titleLarge: textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
+          letterSpacing: 0.15,
+        ),
+        titleMedium: textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+        bodyLarge: textTheme.bodyLarge?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+        bodyMedium: textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+        bodySmall: textTheme.bodySmall?.copyWith(
+          fontWeight: FontWeight.w500,
         ),
       ),
       scaffoldBackgroundColor: backgroundColor,
@@ -73,9 +104,10 @@ class PosTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         titleTextStyle: TextStyle(
-          fontFamily: 'Geist',
-          fontSize: 21,
+          fontFamily: displayFontFamily,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
           color: foreground,
         ),
       ),
@@ -158,7 +190,7 @@ class PosTheme {
         indicatorColor: Color.lerp(backgroundColor, pine, 0.18),
         elevation: 0,
         labelTextStyle: const WidgetStatePropertyAll(
-          TextStyle(fontFamily: 'Geist', fontWeight: FontWeight.w600),
+          TextStyle(fontFamily: bodyFontFamily, fontWeight: FontWeight.w600),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -172,7 +204,7 @@ class PosTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: ink,
         contentTextStyle: const TextStyle(
-          fontFamily: 'Geist',
+          fontFamily: bodyFontFamily,
           color: Colors.white,
         ),
         shape: RoundedRectangleBorder(
@@ -233,6 +265,27 @@ class PosTheme {
         selection: const Color(0xFFB8DCCB),
       ),
       radius: BorderRadius.circular(15),
+      textTheme: ShadTextTheme(
+        family: bodyFontFamily,
+        h1Large: const TextStyle(
+          fontFamily: displayFontFamily,
+          fontSize: 36,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
+        h1: const TextStyle(
+          fontFamily: displayFontFamily,
+          fontSize: 30,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
+        h2: const TextStyle(
+          fontFamily: displayFontFamily,
+          fontSize: 24,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.15,
+        ),
+      ),
       cardTheme: ShadCardTheme(
         backgroundColor: cardSurface,
         radius: BorderRadius.circular(20),

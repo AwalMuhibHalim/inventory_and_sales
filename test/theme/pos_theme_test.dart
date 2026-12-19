@@ -23,4 +23,15 @@ void main() {
     expect(shadTheme.colorScheme.foreground, Colors.white);
     expect(materialTheme.cardTheme.color, isNot(background));
   });
+
+  test('uses bundled futuristic font families for Material and Shad themes',
+      () {
+    final materialTheme = PosTheme.light();
+    final shadTheme = PosTheme.components();
+
+    expect(materialTheme.textTheme.bodyMedium?.fontFamily, 'Rajdhani');
+    expect(materialTheme.appBarTheme.titleTextStyle?.fontFamily, 'Orbitron');
+    expect(shadTheme.textTheme.family, 'Rajdhani');
+    expect(shadTheme.textTheme.h1.fontFamily, 'Orbitron');
+  });
 }

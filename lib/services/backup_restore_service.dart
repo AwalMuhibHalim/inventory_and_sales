@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
@@ -9,6 +10,12 @@ import 'db_helper.dart';
 
 class BackupRestoreService {
   static const backupExtension = 'posbackup';
+  static const automaticBackupFileName = 'pos_app_auto_backup.posbackup';
+  static const automaticBackupLastSuccessSetting =
+      'automatic_backup_last_success';
+  static const automaticBackupStatusSetting = 'automatic_backup_status';
+  static const _sharedBackupChannel =
+      MethodChannel('com.example.inventory_and_sales/shared_backup_storage');
   static const _format = 'inventory_and_sales_backup';
   static const _formatVersion = 1;
   static const _maxBackupBytes = 100 * 1024 * 1024;
@@ -79,19 +86,7 @@ class BackupRestoreService {
   };
 
   Future<File> createBackupFile() async {
-    final data = await DBHelper.instance.exportBackupData();
-    final payload = <String, Object?>{
-      'format': _format,
-      'formatVersion': _formatVersion,
-      'databaseVersion': DBHelper.databaseVersion,
-      'createdAt': DateTime.now().toUtc().toIso8601String(),
-      'data': data,
-    };
-    final document = <String, Object?>{
-      ...payload,
-      'checksum': _checksum(payload),
-    };
-    final contents = jsonEncode(document);
+    final contents = await _createBackupContents();
     final tempDirectory = await getTemporaryDirectory();
     final timestamp = DateTime.now()
         .toUtc()
@@ -109,6 +104,77 @@ class BackupRestoreService {
       );
     }
     return file;
+  }
+
+  Future<File> createOrReplaceAutomaticBackupFile() async {
+    final contents = await _createBackupContents();
+    final directory = await getApplicationSupportDirectory();
+    await directory.create(recursive: true);
+    final file = File(path.join(directory.path, automaticBackupFileName));
+    final temporaryFile = File('${file.path}.tmp');
+
+    try {
+      await temporaryFile.writeAsString(contents, encoding: utf8, flush: true);
+      if (await temporaryFile.length() > _maxBackupBytes) {
+        throw StateError(
+          'Ukuran backup melebihi batas 100 MB. Kurangi ukuran foto produk lalu coba lagi.',
+        );
+      }
+      if (Platform.isAndroid) {
+        await _sharedBackupChannel.invokeMethod<void>('saveBackup', {
+          'sourcePath': temporaryFile.path,
+          'fileName': automaticBackupFileName,
+        });
+      }
+      return await temporaryFile.rename(file.path);
+    } catch (_) {
+      if (await temporaryFile.exists()) await temporaryFile.delete();
+      rethrow;
+    }
+  }
+
+  Future<File?> getAutomaticBackupFile() async {
+    if (Platform.isAndroid) {
+      final cachedPath =
+          await _sharedBackupChannel.invokeMethod<String?>('copyBackupToCache');
+      if (cachedPath != null) return File(cachedPath);
+
+      final directory = await getApplicationSupportDirectory();
+      final legacyFile = File(path.join(directory.path, automaticBackupFileName));
+      return await legacyFile.exists() ? legacyFile : null;
+    }
+
+    final directory = await getApplicationSupportDirectory();
+    final file = File(path.join(directory.path, automaticBackupFileName));
+    return await file.exists() ? file : null;
+  }
+
+  Future<void> migrateLegacyAutomaticBackupToSharedStorage() async {
+    if (!Platform.isAndroid) return;
+    final alreadyStored =
+        await _sharedBackupChannel.invokeMethod<bool>('hasBackup') ?? false;
+    if (alreadyStored) return;
+
+    final directory = await getApplicationSupportDirectory();
+    final legacyFile = File(path.join(directory.path, automaticBackupFileName));
+    if (!await legacyFile.exists()) return;
+
+    await _sharedBackupChannel.invokeMethod<void>('saveBackup', {
+      'sourcePath': legacyFile.path,
+      'fileName': automaticBackupFileName,
+    });
+  }
+
+  Future<String> _createBackupContents() async {
+    final data = await DBHelper.instance.exportBackupData();
+    final payload = <String, Object?>{
+      'format': _format,
+      'formatVersion': _formatVersion,
+      'databaseVersion': DBHelper.databaseVersion,
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+      'data': data,
+    };
+    return jsonEncode({...payload, 'checksum': _checksum(payload)});
   }
 
   Future<void> restoreBackupFile(File file) async {
@@ -228,8 +294,8 @@ class BackupRestoreService {
           nullableNumberValue('cost_price') &&
           numberValue('price') &&
           row['stock'] is int,
-      'categories' => stringValue('name') &&
-          (row['name']! as String).trim().isNotEmpty,
+      'categories' =>
+        stringValue('name') && (row['name']! as String).trim().isNotEmpty,
       'transactions' => stringValue('id') &&
           stringValue('date') &&
           DateTime.tryParse(row['date']! as String) != null &&

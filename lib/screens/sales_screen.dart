@@ -175,7 +175,7 @@ class _SalesScreenState extends State<SalesScreen> {
                                           child: ProductImageCarousel(
                                             images: product.images,
                                             height: imageHeight,
-                                            fit: BoxFit.contain,
+                                            fit: BoxFit.cover,
                                           ),
                                         ),
                                       ),

@@ -6,6 +6,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../services/backup_restore_service.dart';
+import '../services/db_helper.dart';
+import '../utils/formatters.dart';
 
 class BackupRestoreScreen extends StatefulWidget {
   const BackupRestoreScreen({super.key});
@@ -17,6 +19,45 @@ class BackupRestoreScreen extends StatefulWidget {
 class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   final _backupService = BackupRestoreService();
   bool _isBusy = false;
+  bool _isLoadingAutomaticBackup = true;
+  bool _hasAutomaticBackup = false;
+  DateTime? _lastAutomaticBackup;
+  String? _automaticBackupStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAutomaticBackupInfo();
+  }
+
+  Future<void> _loadAutomaticBackupInfo() async {
+    try {
+      final file = await _backupService.getAutomaticBackupFile();
+      final exists = file != null && await file.exists();
+      final storedDate = await DBHelper.instance.getAppSetting(
+        BackupRestoreService.automaticBackupLastSuccessSetting,
+      );
+      final storedStatus = await DBHelper.instance.getAppSetting(
+        BackupRestoreService.automaticBackupStatusSetting,
+      );
+      final lastSuccess =
+          storedDate == null ? null : DateTime.tryParse(storedDate);
+      final modifiedAt = exists ? (await file.stat()).modified : null;
+      if (!mounted) return;
+      setState(() {
+        _hasAutomaticBackup = exists;
+        _lastAutomaticBackup = lastSuccess ?? modifiedAt;
+        _automaticBackupStatus = storedStatus;
+        _isLoadingAutomaticBackup = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _automaticBackupStatus = 'Status backup otomatis gagal dimuat: $error';
+        _isLoadingAutomaticBackup = false;
+      });
+    }
+  }
 
   Future<void> _shareBackup() async {
     if (_isBusy) return;
@@ -101,38 +142,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         );
       }
 
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Ganti seluruh data perangkat ini?'),
-          content: Text(
-            'File "${selectedFile.name}" akan mengganti produk, stok, '
-            'transaksi, akun pengguna, foto, dan seluruh pengaturan lokal. '
-            'Aksi ini tidak dapat dibatalkan. Setelah restore, Anda harus '
-            'masuk menggunakan akun dari backup.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Ganti dan pulihkan'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-
-      await _backupService.restoreBackupFile(File(filePath));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Data berhasil dipulihkan. Masuk dengan akun backup.'),
-        ),
-      );
-      Navigator.of(context).pop(true);
+      await _confirmAndRestoreBackup(File(filePath), selectedFile.name);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -143,6 +153,64 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
+  }
+
+  Future<void> _restoreAutomaticBackup() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      final file = await _backupService.getAutomaticBackupFile();
+      if (file == null || !await file.exists()) {
+        throw const FileSystemException('Backup otomatis belum tersedia.');
+      }
+      await _confirmAndRestoreBackup(
+        file,
+        BackupRestoreService.automaticBackupFileName,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Restore backup otomatis gagal: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _confirmAndRestoreBackup(File file, String fileName) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ganti seluruh data perangkat ini?'),
+        content: Text(
+          'File "$fileName" akan mengganti produk, stok, transaksi, akun '
+          'pengguna, foto, dan seluruh pengaturan lokal. Aksi ini tidak dapat '
+          'dibatalkan. Setelah restore, Anda harus masuk menggunakan akun '
+          'dari backup.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ganti dan pulihkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _backupService.restoreBackupFile(file);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Data berhasil dipulihkan. Masuk dengan akun backup.'),
+      ),
+    );
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -178,6 +246,54 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     'di tempat aman karena file tidak dienkripsi dan memuat '
                     'data sensitif. Batas ukuran file backup adalah 100 MB.',
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            ShadCard(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.autorenew_rounded, size: 34),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Backup otomatis harian',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Di Android 10 atau lebih baru, backup lengkap dijadwalkan '
+                    'setiap pukul 00.00 dan menggantikan file sebelumnya. '
+                    'Android dapat menunda eksekusi untuk menghemat baterai. '
+                    'File disimpan di Downloads/POS App, tetap ada setelah '
+                    'aplikasi dihapus, dan dapat disalin ke perangkat lain.',
+                  ),
+                  const SizedBox(height: 8),
+                  if (_isLoadingAutomaticBackup)
+                    const LinearProgressIndicator()
+                  else ...[
+                    Text(
+                      _hasAutomaticBackup
+                          ? 'Backup terakhir: ${_lastAutomaticBackup == null ? 'waktu tidak diketahui' : formatDate(_lastAutomaticBackup!)}'
+                          : 'Belum ada file backup otomatis.',
+                    ),
+                    if (_automaticBackupStatus != null) ...[
+                      const SizedBox(height: 4),
+                      Text(_automaticBackupStatus!),
+                    ],
+                    if (_hasAutomaticBackup) ...[
+                      const SizedBox(height: 12),
+                      ShadButton.outline(
+                        width: double.infinity,
+                        onPressed: _isBusy ? null : _restoreAutomaticBackup,
+                        leading: const Icon(Icons.restore_rounded),
+                        child: const Text('Pulihkan backup otomatis'),
+                      ),
+                    ],
+                  ],
                 ],
               ),
             ),

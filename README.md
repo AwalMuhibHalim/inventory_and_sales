@@ -1,19 +1,32 @@
 # POS App (Flutter)
 
-Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
+Aplikasi Point of Sale (POS) dengan modul-modul utama:
 
-- **Inventory** — kelola daftar produk (tambah, edit, hapus, cari, pantau stok menipis), termasuk mengisi nama dan harga dari foto price list.
-- **Penjualan** — pilih produk, masukkan ke keranjang, checkout, stok otomatis berkurang.
-- **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
-- **Riwayat Transaksi** — daftar transaksi yang sudah terjadi beserta detail item.
-- **Tampilan & stok** — ukuran teks aplikasi dapat diatur; batas peringatan stok menipis dapat diubah dari dashboard.
+- **Inventory** — tambah, edit, hapus, dan cari produk; SKU produk baru dibuat otomatis; kategori dikelola melalui master kategori; foto produk dapat disimpan; nama dan harga dapat dibaca dari foto price list.
+- **Penjualan** — keranjang, pembayaran tunai, serta penjualan melalui Gojek, Shopee, atau Grab dengan perhitungan komisi.
+- **Pemesanan terjadwal** — simpan pesanan dengan jadwal, data pengiriman, dan rekening pembayaran. Saat ditandai selesai, pesanan menjadi transaksi penjualan dan stok berkurang.
+- **Dashboard** — ringkasan penjualan hari ini, jumlah produk dan stok, serta peringatan stok menipis.
+- **Riwayat transaksi** — telusuri transaksi dan rincian item; cetak struk atau bagikan rincian transaksi sebagai PDF.
+- **Laporan penjualan** — filter periode, grafik, produk terlaris, target penjualan, omzet, komisi, pendapatan bersih, dan estimasi laba/margin; laporan dapat diekspor ke PDF.
+- **Akun pengguna** — login admin dan kasir; admin dapat mengelola akun kasir.
 
 Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi tetap berfungsi tanpa koneksi internet/backend.
+
+### Fitur tambahan
+
+- **Impor dari foto price list** — pilih foto dari kamera atau galeri. OCR membaca beberapa nama produk dan harga untuk ditinjau sebelum diisikan ke form produk. Hasil OCR perlu diperiksa; HPP, stok, dan kategori tetap diisi atau dipilih pada form. Fitur OCR tersedia di Android dan iOS.
+- **Komisi marketplace** — atur tarif default untuk Gojek, Shopee, dan Grab. Tarif transaksi dapat disesuaikan saat checkout dan disimpan bersama transaksi.
+- **Pengingat pesanan** — aplikasi memberi pengingat sekitar enam jam sebelum jatuh tempo saat aplikasi berjalan.
+- **Printer termal Bluetooth** — hubungkan printer yang sudah dipasangkan ke perangkat, atur lebar kertas, dan cetak struk tes. Tersedia format struk pelanggan dan rincian internal kasir.
+- **Pengaturan struk** — ubah header dan ucapan terima kasih pada struk.
+- **Google Sheets opsional** — konektor menggunakan URL Web App Google Apps Script, mendukung uji koneksi, impor produk, sinkronisasi data, dan status sinkronisasi. Sinkronisasi otomatis transaksi terjadwal pukul 13.00 dan 17.00 tersedia di Android. Konektor ini memerlukan koneksi internet; penyimpanan SQLite lokal tetap digunakan.
+- **Tampilan aplikasi** — pilih warna latar dan atur ukuran teks.
+- **Backup & restore** — ekspor atau pulihkan data lokal melalui file `.posbackup`; di Android tersedia backup otomatis harian. Lihat bagian [Backup dan pemindahan perangkat](#backup-dan-pemindahan-perangkat) untuk cakupan data dan catatan keamanan.
 
 ### Tampilan aplikasi
 
 Antarmuka menggunakan **Flutter Material 3** dengan sistem tema terpusat
-(warna, tipografi Geist, kartu, input, tombol, dan navigasi) serta komponen
+(warna, tipografi Rajdhani dan Orbitron, kartu, input, tombol, dan navigasi) serta komponen
 **shadcn_ui** pada beranda, dashboard, inventory, penjualan, riwayat, dan
 laporan. State management **Provider** dipertahankan agar perubahan visual
 tidak mengubah alur maupun perilaku fitur yang sudah ada.
@@ -30,6 +43,14 @@ seluruh data lokal dan memerlukan backup dari versi skema aplikasi yang sama;
 akun dari backup dipakai untuk masuk kembali. File backup tidak dienkripsi dan
 memuat data sensitif, jadi bagikan hanya melalui saluran tepercaya.
 
+Di Android 10 atau lebih baru, aplikasi menjadwalkan backup harian pukul 00.00
+ke `Downloads/POS App/pos_app_auto_backup.posbackup` dan menggantikan file yang
+sama setelah backup baru berhasil dibuat. File berada di penyimpanan bersama,
+sehingga tetap ada setelah aplikasi dihapus dan dapat dipulihkan dari menu
+**Backup & Restore** atau dipindahkan secara manual. Backup otomatis dijadwalkan
+setelah aplikasi dibuka setidaknya sekali. Android dapat menunda eksekusi karena
+batasan baterai; waktu tepat tidak dijamin.
+
 ## Struktur Proyek
 
 ```
@@ -39,21 +60,32 @@ lib/
 │   ├── product.dart               # Model produk
 │   └── transaction.dart           # Model transaksi & item transaksi
 ├── services/
-│   ├── db_helper.dart             # Helper SQLite (CRUD produk & transaksi)
-│   └── backup_restore_service.dart # Ekspor dan pemulihan data lokal
+│   ├── db_helper.dart              # Helper SQLite
+│   ├── backup_restore_service.dart # Ekspor dan pemulihan data lokal
+│   ├── google_sheets_service.dart  # Integrasi Google Sheets
+│   ├── price_list_ocr_service.dart # OCR foto price list
+│   ├── receipt_service.dart        # Cetak dan format struk
+│   └── sales_report_pdf_service.dart # Ekspor laporan penjualan
 ├── providers/
-│   ├── inventory_provider.dart    # State management modul inventory
-│   └── cart_provider.dart         # State management keranjang & checkout
+│   ├── inventory_provider.dart # State management inventory
+│   ├── cart_provider.dart      # Keranjang & checkout
+│   ├── auth_provider.dart      # Sesi dan autentikasi pengguna
+│   └── sync_provider.dart      # Sinkronisasi Google Sheets
 ├── screens/
-│   ├── home_screen.dart           # Bottom navigation utama
+│   ├── home_screen.dart
 │   ├── dashboard_screen.dart
-│   ├── backup_restore_screen.dart # Berbagi dan memulihkan backup antarperangkat
+│   ├── sales_report_screen.dart
+│   ├── scheduled_orders_screen.dart
 │   ├── inventory_screen.dart
-│   ├── product_form_screen.dart   # Form tambah/edit produk
-│   ├── sales_screen.dart          # Pilih produk untuk dijual
-│   ├── cart_screen.dart           # Keranjang & checkout
+│   ├── product_form_screen.dart
+│   ├── sales_screen.dart
+│   ├── cart_screen.dart
 │   ├── history_screen.dart
-│   └── transaction_detail_screen.dart
+│   ├── transaction_detail_screen.dart
+│   ├── user_management_screen.dart
+│   ├── google_sheets_settings_screen.dart
+│   ├── thermal_printer_settings_screen.dart
+│   └── backup_restore_screen.dart
 └── utils/
     └── formatters.dart            # Format mata uang & tanggal (locale id_ID)
 ```
@@ -61,9 +93,9 @@ lib/
 ## Cara Menjalankan
 
 1. Pastikan Flutter SDK sudah terpasang: https://docs.flutter.dev/get-started/install
-2. Masuk ke folder proyek:
+2. Masuk ke root proyek, yaitu folder yang berisi `pubspec.yaml`:
    ```bash
-   cd pos_app
+   cd inventory_and_sales
    ```
 3. Ambil dependency:
    ```bash
@@ -81,11 +113,13 @@ lib/
 - `sqflite` + `path` — database lokal
 - `intl` — format Rupiah & tanggal
 - `uuid` — generate ID unik untuk produk & transaksi
+- `google_mlkit_text_recognition` + `image_picker` — membaca price list dari foto di Android/iOS
+- `printing` + `print_bluetooth_thermal` — ekspor PDF dan pencetakan struk
+- `workmanager` — sinkronisasi Google Sheets dan backup otomatis terjadwal di Android
 
 ## Pengembangan Selanjutnya (Saran)
 
-- Tambah autentikasi kasir/admin
-- Tambah cetak struk (bluetooth printer / PDF)
-- Sinkronisasi ke backend/cloud (misal Firebase atau REST API)
-- Laporan penjualan per periode (grafik)
 - Barcode scanner untuk pencarian produk lebih cepat
+- Pencatatan pemasok dan pembelian stok
+- Dukungan beberapa cabang/lokasi inventory
+- Integrasi backend/API selain konektor Google Sheets
