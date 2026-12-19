@@ -50,6 +50,31 @@ class BackupRestoreService {
       'role',
     },
     'app_settings': {'setting_key', 'setting_value'},
+    'scheduled_orders': {
+      'id',
+      'customer_name',
+      'shipping_cost',
+      'shipping_address',
+      'bank_account_id',
+      'bank_name',
+      'account_holder',
+      'account_number',
+      'due_at',
+      'created_at',
+      'status',
+      'notes',
+      'total',
+      'sales_channel',
+      'commission_rate',
+      'reminder_sent',
+      'items_json',
+    },
+    'bank_accounts': {
+      'id',
+      'bank_name',
+      'account_holder',
+      'account_number',
+    },
   };
 
   Future<File> createBackupFile() async {
@@ -226,6 +251,27 @@ class BackupRestoreService {
           const {'admin', 'cashier'}.contains(row['role']),
       'app_settings' =>
         stringValue('setting_key') && stringValue('setting_value'),
+      'scheduled_orders' => stringValue('id') &&
+          stringValue('customer_name') &&
+          numberValue('shipping_cost') &&
+          stringValue('shipping_address') &&
+          (row['bank_account_id'] == null || stringValue('bank_account_id')) &&
+          stringValue('bank_name') &&
+          stringValue('account_holder') &&
+          stringValue('account_number') &&
+          DateTime.tryParse(row['due_at']! as String) != null &&
+          DateTime.tryParse(row['created_at']! as String) != null &&
+          const {'pending', 'completed', 'cancelled'}.contains(row['status']) &&
+          stringValue('notes') &&
+          numberValue('total') &&
+          stringValue('sales_channel') &&
+          numberValue('commission_rate') &&
+          row['reminder_sent'] is int &&
+          stringValue('items_json'),
+      'bank_accounts' => stringValue('id') &&
+          stringValue('bank_name') &&
+          stringValue('account_holder') &&
+          stringValue('account_number'),
       _ => false,
     };
     if (!valid) {

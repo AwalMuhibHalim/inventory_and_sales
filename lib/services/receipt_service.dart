@@ -40,7 +40,7 @@ class ReceiptService {
                 ? 'STRUK PENJUALAN'
                 : 'RINCIAN KASIR',
             textAlign: pw.TextAlign.center,
-            style: const pw.TextStyle(
+            style: pw.TextStyle(
               fontSize: 14,
               fontWeight: pw.FontWeight.bold,
             ),

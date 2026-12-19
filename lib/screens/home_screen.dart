@@ -5,6 +5,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../providers/auth_provider.dart';
 import '../providers/font_scale_provider.dart';
 import '../services/db_helper.dart';
+import '../services/scheduled_order_notification_service.dart';
 import '../theme/pos_theme.dart';
 
 import 'dashboard_screen.dart';
@@ -47,6 +48,17 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadBackgroundColor();
     _loadFontScale();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ScheduledOrderNotificationService.instance.initialize(context);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    ScheduledOrderNotificationService.instance.dispose();
+    super.dispose();
   }
 
   Future<void> _loadBackgroundColor() async {

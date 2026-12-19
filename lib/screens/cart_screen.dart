@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:uuid/uuid.dart';
 
+import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
@@ -10,6 +12,7 @@ import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
 import '../services/thermal_printer_service.dart';
 import '../utils/receipt_formatter.dart';
+import 'bank_accounts_screen.dart';
 import 'thermal_printer_settings_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -288,12 +291,258 @@ class _CartScreenState extends State<CartScreen> {
         ),
       );
     } catch (e) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text('Gagal checkout: $e')),
       );
     }
   }
+
+  Future<void> _scheduleOrder(CartProvider cart) async {
+    var bankAccounts = await DBHelper.instance.getBankAccounts();
+    if (!mounted) return;
+    if (bankAccounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tambahkan rekening di master data terlebih dahulu.'),
+        ),
+      );
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => const BankAccountsScreen()),
+      );
+      if (!mounted) return;
+      bankAccounts = await DBHelper.instance.getBankAccounts();
+      if (!mounted) return;
+      if (bankAccounts.isEmpty) return;
+    }
+
+    final customerController = TextEditingController();
+    final notesController = TextEditingController();
+    final shippingCostController = TextEditingController(text: '0');
+    final shippingAddressController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var selectedBankAccountId = bankAccounts.first.id;
+    var dueDate = DateTime.now().add(const Duration(hours: 24));
+    TimeOfDay dueTime = TimeOfDay(hour: dueDate.hour, minute: dueDate.minute);
+
+    if (!mounted) return;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Jadwalkan pemesanan'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: customerController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama pemesan',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateRequiredField,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: shippingCostController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Biaya pengiriman',
+                      prefixText: 'Rp ',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final parsed = double.tryParse(
+                        (value ?? '').trim().replaceAll(',', '.'),
+                      );
+                      return parsed == null || !parsed.isFinite || parsed < 0
+                          ? 'Masukkan biaya pengiriman yang valid'
+                          : null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: shippingAddressController,
+                    textCapitalization: TextCapitalization.sentences,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Alamat pengiriman',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateRequiredField,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: selectedBankAccountId,
+                    decoration: const InputDecoration(
+                      labelText: 'Rekening pembayaran',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: bankAccounts
+                        .map(
+                          (account) => DropdownMenuItem(
+                            value: account.id,
+                            child: Text(
+                              '${account.bankName} • ${account.accountNumber}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => selectedBankAccountId = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: notesController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: dueDate,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => dueDate = DateTime(
+                              picked.year,
+                              picked.month,
+                              picked.day,
+                              dueTime.hour,
+                              dueTime.minute,
+                            ));
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(
+                      '${dueDate.day}/${dueDate.month}/${dueDate.year}',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: dueTime,
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          dueTime = picked;
+                          dueDate = DateTime(
+                            dueDate.year,
+                            dueDate.month,
+                            dueDate.day,
+                            picked.hour,
+                            picked.minute,
+                          );
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.access_time),
+                    label: Text(dueTime.format(context)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Simpan jadwal'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final customerName = customerController.text.trim();
+    final notes = notesController.text.trim();
+    final shippingAddress = shippingAddressController.text.trim();
+    final shippingCost = double.tryParse(
+      shippingCostController.text.trim().replaceAll(',', '.'),
+    );
+    customerController.dispose();
+    notesController.dispose();
+    shippingCostController.dispose();
+    shippingAddressController.dispose();
+    if (result != true || !mounted) return;
+
+    if (!dueDate.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Waktu jatuh tempo harus di masa depan')),
+      );
+      return;
+    }
+    if (shippingCost == null || !shippingCost.isFinite || shippingCost < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Biaya pengiriman tidak valid')),
+      );
+      return;
+    }
+    final selectedAccount = bankAccounts.firstWhere(
+      (account) => account.id == selectedBankAccountId,
+    );
+
+    final order = ScheduledOrder(
+      id: const Uuid().v4(),
+      customerName: customerName,
+      shippingCost: shippingCost,
+      shippingAddress: shippingAddress,
+      bankAccountId: selectedAccount.id,
+      bankName: selectedAccount.bankName,
+      accountHolder: selectedAccount.accountHolder,
+      accountNumber: selectedAccount.accountNumber,
+      dueAt: dueDate,
+      createdAt: DateTime.now(),
+      notes: notes,
+      total: cart.total,
+      salesChannel: cart.salesChannel.name,
+      commissionRate: cart.commissionRate,
+      items: cart.lines
+          .map(
+            (line) => ScheduledOrderItem(
+              productId: line.product.id,
+              productName: line.product.name,
+              price: cart.unitPrice(line.product),
+              qty: line.qty,
+            ),
+          )
+          .toList(),
+    );
+    await DBHelper.instance.insertScheduledOrder(order);
+    cart.clear();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pemesanan terjadwal berhasil disimpan')),
+      );
+    }
+  }
+
+  String? _validateRequiredField(String? value) =>
+      value == null || value.trim().isEmpty ? 'Wajib diisi' : null;
 
   Future<void> _requestPayment(BuildContext context, CartProvider cart) async {
     if (_selectedChannel.isPlatform) {
@@ -572,6 +821,17 @@ class _CartScreenState extends State<CartScreen> {
                         ),
                       ],
                       const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: cart.isCheckingOut
+                              ? null
+                              : () => _scheduleOrder(cart),
+                          icon: const Icon(Icons.schedule_outlined),
+                          label: const Text('Jadwalkan pemesanan'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
                         child: ShadButton(

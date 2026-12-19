@@ -3,15 +3,18 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inventory_and_sales/services/backup_restore_service.dart';
+import 'package:inventory_and_sales/services/db_helper.dart';
 
 Map<String, Object?> _payload({
-  int databaseVersion = 7,
+  int databaseVersion = DBHelper.databaseVersion,
   bool includeAdmin = true,
   String transactionId = 'tx-1',
   Object stock = 4,
   List<Map<String, Object?>> settings = const [
     {'setting_key': 'home_background_color', 'setting_value': '#FFF5ED'},
   ],
+  List<Map<String, Object?>> scheduledOrders = const [],
+  List<Map<String, Object?>> bankAccounts = const [],
 }) =>
     {
       'format': 'inventory_and_sales_backup',
@@ -65,6 +68,8 @@ Map<String, Object?> _payload({
             },
         ],
         'app_settings': settings,
+        'scheduled_orders': scheduledOrders,
+        'bank_accounts': bankAccounts,
       },
     };
 
@@ -99,6 +104,50 @@ void main() {
       );
 
       expect(result['app_settings'], settings);
+    });
+
+    test('preserves scheduled order shipping and bank account snapshot', () {
+      final scheduledOrders = [
+        {
+          'id': 'order-1',
+          'customer_name': 'Nadia',
+          'shipping_cost': 12000.0,
+          'shipping_address': 'Jl. Mawar No. 8',
+          'bank_account_id': 'bank-1',
+          'bank_name': 'Bank Contoh',
+          'account_holder': 'Toko POS',
+          'account_number': '1234567890',
+          'due_at': '2026-12-20T10:00:00.000',
+          'created_at': '2026-12-19T10:00:00.000',
+          'status': 'pending',
+          'notes': '',
+          'total': 85000.0,
+          'sales_channel': 'store',
+          'commission_rate': 0.0,
+          'reminder_sent': 0,
+          'items_json': '[]',
+        },
+      ];
+      final bankAccounts = [
+        {
+          'id': 'bank-1',
+          'bank_name': 'Bank Contoh',
+          'account_holder': 'Toko POS',
+          'account_number': '1234567890',
+        },
+      ];
+
+      final result = BackupRestoreService.decodeBackupDocument(
+        _encodeBackup(
+          _payload(
+            scheduledOrders: scheduledOrders,
+            bankAccounts: bankAccounts,
+          ),
+        ),
+      );
+
+      expect(result['scheduled_orders'], scheduledOrders);
+      expect(result['bank_accounts'], bankAccounts);
     });
 
     test('rejects a backup from a different database schema version', () {

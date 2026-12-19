@@ -2,11 +2,13 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/google_sheets_settings.dart';
+import '../models/bank_account.dart';
 import '../models/product.dart';
+import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 
 class DBHelper {
-  static const databaseVersion = 7;
+  static const databaseVersion = 9;
   static const defaultLowStockThreshold = 5;
   static const maxLowStockThreshold = 9999;
 
@@ -78,6 +80,35 @@ class DBHelper {
             'CREATE UNIQUE INDEX idx_users_username ON users(LOWER(username))');
         await db.execute(
             'CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+        await db.execute('''
+          CREATE TABLE scheduled_orders (
+            id TEXT PRIMARY KEY,
+            customer_name TEXT NOT NULL,
+            shipping_cost REAL NOT NULL DEFAULT 0,
+            shipping_address TEXT NOT NULL DEFAULT '',
+            bank_account_id TEXT,
+            bank_name TEXT NOT NULL DEFAULT '',
+            account_holder TEXT NOT NULL DEFAULT '',
+            account_number TEXT NOT NULL DEFAULT '',
+            due_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            notes TEXT NOT NULL DEFAULT '',
+            total REAL NOT NULL,
+            sales_channel TEXT NOT NULL DEFAULT 'store',
+            commission_rate REAL NOT NULL DEFAULT 0,
+            reminder_sent INTEGER NOT NULL DEFAULT 0,
+            items_json TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE bank_accounts (
+            id TEXT PRIMARY KEY,
+            bank_name TEXT NOT NULL,
+            account_holder TEXT NOT NULL,
+            account_number TEXT NOT NULL
+          )
+        ''');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -166,6 +197,45 @@ class DBHelper {
             FROM transaction_items_v6
           ''');
           await db.execute('DROP TABLE transaction_items_v6');
+        }
+        if (oldVersion < 8) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS scheduled_orders (
+              id TEXT PRIMARY KEY,
+              customer_name TEXT NOT NULL,
+              due_at TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending',
+              notes TEXT NOT NULL DEFAULT '',
+              total REAL NOT NULL,
+              sales_channel TEXT NOT NULL DEFAULT 'store',
+              commission_rate REAL NOT NULL DEFAULT 0,
+              reminder_sent INTEGER NOT NULL DEFAULT 0,
+              items_json TEXT NOT NULL
+            )
+          ''');
+        }
+        if (oldVersion < 9) {
+          await db.execute(
+              "ALTER TABLE scheduled_orders ADD COLUMN shipping_cost REAL NOT NULL DEFAULT 0");
+          await db.execute(
+              "ALTER TABLE scheduled_orders ADD COLUMN shipping_address TEXT NOT NULL DEFAULT ''");
+          await db.execute(
+              'ALTER TABLE scheduled_orders ADD COLUMN bank_account_id TEXT');
+          await db.execute(
+              "ALTER TABLE scheduled_orders ADD COLUMN bank_name TEXT NOT NULL DEFAULT ''");
+          await db.execute(
+              "ALTER TABLE scheduled_orders ADD COLUMN account_holder TEXT NOT NULL DEFAULT ''");
+          await db.execute(
+              "ALTER TABLE scheduled_orders ADD COLUMN account_number TEXT NOT NULL DEFAULT ''");
+          await db.execute('''
+            CREATE TABLE bank_accounts (
+              id TEXT PRIMARY KEY,
+              bank_name TEXT NOT NULL,
+              account_holder TEXT NOT NULL,
+              account_number TEXT NOT NULL
+            )
+          ''');
         }
       },
     );
@@ -272,8 +342,9 @@ class DBHelper {
       final total =
           transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
       if (!total.isFinite) throw StateError('Total transaksi tidak valid');
-      if (transaction.amountPaid < total)
-        throw Exception('Pembayaran kurang dari total transaksi');
+      if (transaction.amountPaid < total) {
+        throw StateError('Pembayaran kurang dari total transaksi');
+      }
       if (transaction.salesChannel.isPlatform &&
           (transaction.amountPaid - total).abs() > 0.01) {
         throw StateError(
@@ -307,6 +378,85 @@ class DBHelper {
       result.add(SaleTransaction.fromMap(txMap, items));
     }
     return result;
+  }
+
+  // ---------------- SCHEDULED ORDERS ----------------
+
+  Future<void> insertScheduledOrder(ScheduledOrder order) async {
+    final db = await database;
+    await db.insert(
+      'scheduled_orders',
+      order.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<BankAccount>> getBankAccounts() async {
+    final db = await database;
+    final maps = await db.query(
+      'bank_accounts',
+      orderBy:
+          'bank_name COLLATE NOCASE ASC, account_holder COLLATE NOCASE ASC',
+    );
+    return maps.map(BankAccount.fromMap).toList();
+  }
+
+  Future<void> saveBankAccount(BankAccount account) async {
+    final db = await database;
+    await db.insert(
+      'bank_accounts',
+      account.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteBankAccount(String id) async {
+    final db = await database;
+    await db.delete('bank_accounts', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<ScheduledOrder>> getScheduledOrders() async {
+    final db = await database;
+    final maps = await db.query('scheduled_orders', orderBy: 'due_at ASC');
+    return maps.map(ScheduledOrder.fromMap).toList();
+  }
+
+  Future<List<ScheduledOrder>> getDueReminders() async {
+    final now = DateTime.now();
+    final orders = await getScheduledOrders();
+    return orders.where((order) {
+      if (order.status != 'pending' || order.reminderSent) return false;
+      final reminderAt = order.dueAt.subtract(const Duration(hours: 6));
+      return !now.isBefore(reminderAt) && now.isBefore(order.dueAt);
+    }).toList();
+  }
+
+  Future<void> markScheduledOrderReminderSent(String id) async {
+    final db = await database;
+    await db.update(
+      'scheduled_orders',
+      {'reminder_sent': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> updateScheduledOrderStatus(String id, String status) async {
+    if (!{'pending', 'completed', 'cancelled'}.contains(status)) {
+      throw ArgumentError.value(status, 'status');
+    }
+    final db = await database;
+    await db.update(
+      'scheduled_orders',
+      {'status': status},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteScheduledOrder(String id) async {
+    final db = await database;
+    await db.delete('scheduled_orders', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<double> getMonthlySalesTarget() async {
@@ -393,6 +543,8 @@ class DBHelper {
         'transaction_items': await txn.query('transaction_items'),
         'users': await txn.query('users'),
         'app_settings': await txn.query('app_settings'),
+        'scheduled_orders': await txn.query('scheduled_orders'),
+        'bank_accounts': await txn.query('bank_accounts'),
       };
     });
   }
@@ -407,6 +559,8 @@ class DBHelper {
       await txn.delete('products');
       await txn.delete('users');
       await txn.delete('app_settings');
+      await txn.delete('scheduled_orders');
+      await txn.delete('bank_accounts');
 
       final batch = txn.batch();
       for (final table in const [
@@ -415,6 +569,8 @@ class DBHelper {
         'transaction_items',
         'users',
         'app_settings',
+        'scheduled_orders',
+        'bank_accounts',
       ]) {
         for (final row in data[table]!) {
           batch.insert(table, row);

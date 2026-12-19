@@ -8,6 +8,7 @@ import '../utils/formatters.dart';
 import '../widgets/product_image_carousel.dart';
 import 'cart_screen.dart';
 import 'thermal_printer_settings_screen.dart';
+import 'scheduled_orders_screen.dart';
 
 class SalesScreen extends StatefulWidget {
   const SalesScreen({
@@ -50,6 +51,16 @@ class _SalesScreenState extends State<SalesScreen> {
       appBar: AppBar(
         title: const Text('Penjualan'),
         actions: [
+          IconButton(
+            tooltip: 'Pemesanan terjadwal',
+            icon: const Icon(Icons.schedule_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ScheduledOrdersScreen(),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Printer termal',
             icon: const Icon(Icons.print_outlined),

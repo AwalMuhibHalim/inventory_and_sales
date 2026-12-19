@@ -190,13 +190,13 @@ sinkronisasi dua arah berkelanjutan):
   transaksi SQLite. Jika insert gagal, transaksi dibatalkan dan data lokal lama
   tetap utuh. Setelah restore dari dashboard, provider dimuat ulang dan sesi
   diputus agar kasir/admin masuk menggunakan akun pada backup.
-* Backup hanya kompatibel dengan database schema version **7** dan dibatasi
+* Backup hanya kompatibel dengan database schema version **9** dan dibatasi
   **100 MB**. Jika schema aplikasi berubah, perbarui validator/format dan tes
   backup bersamaan dengan migrasi database.
 * File backup berupa JSON yang **tidak dienkripsi**. Isinya termasuk hash
-  kredensial pengguna dan secret token Google Sheets; checksum mendeteksi
-  kerusakan tak sengaja, bukan membuktikan keaslian file. Kirim/simpan hanya
-  lewat saluran tepercaya.
+  kredensial pengguna, secret token Google Sheets, serta nomor rekening master
+  dan snapshot rekening pesanan; checksum mendeteksi kerusakan tak sengaja,
+  bukan membuktikan keaslian file. Kirim/simpan hanya lewat saluran tepercaya.
 * Dependency `share_plus: ^12.0.2` tercatat di kedua `pubspec.yaml`; root lockfile
   diperbarui dan `flutter pub get` sudah dijalankan untuk salinan `pos_app/`.
   Source utama serta mirror `pos_app/lib/` memuat implementasi yang sama.
@@ -224,3 +224,73 @@ sinkronisasi dua arah berkelanjutan):
 * Tidak ada migrasi database baru karena kedua pengaturan memakai tabel
   `app_settings` yang sudah tersedia. Backup/restore yang menyalin seluruh
   `app_settings` ikut membawa pengaturan ini ke perangkat lain.
+
+## 8. Pemesanan Terjadwal dan Pengingat 6 Jam
+
+* Aplikasi memiliki tabel SQLite baru `scheduled_orders` dan database schema
+  dinaikkan menjadi versi **8**. Kolom penyimpanan mencakup pelanggan, jatuh
+  tempo, status, catatan, total, saluran penjualan, komisi, status pengingat,
+  dan snapshot item produk dalam `items_json`.
+* Tombol **Jadwalkan pemesanan** di keranjang menyimpan pesanan beserta
+  pelanggan dan waktu jatuh tempo tanpa mengurangi stok atau mencatat
+  transaksi penjualan. Hanya checkout biasa yang mengurangi stok.
+* Halaman **Pemesanan terjadwal** dapat dibuka dari ikon kalender pada header
+  layar Penjualan. Halaman memuat daftar berdasarkan waktu jatuh tempo,
+  mendukung pencarian status melalui penanda Menunggu/Selesai/Dibatalkan,
+  serta aksi Batalkan dan Selesai.
+* Layanan pengingat memeriksa pesanan setiap satu menit saat aplikasi terbuka.
+  Pesanan berstatus pending dengan jatuh tempo 6 jam ke depan atau lebih awal
+  menampilkan dialog popup dan memutar suara sistem; pengingat lokal Android
+  ditampilkan melalui channel `scheduled_orders` dengan suara dan getaran.
+  Kolom `reminder_sent` mencegah pengulangan pengingat untuk pesanan yang sama.
+* AndroidManifest menambahkan izin `POST_NOTIFICATIONS`. Dependency
+  `flutter_local_notifications: ^19.5.0` ditambahkan pada proyek root dan
+  `pos_app/`. Izin notifikasi harus disetujui pengguna pada Android 13+.
+* Backup/restore versi schema 8 menyertakan tabel `scheduled_orders`, dan
+  validator backup memeriksa kolom serta nilai status pesanan terjadwal.
+
+### Status verifikasi
+
+* `flutter pub get` berhasil pada proyek root dan `pos_app/`.
+* Analisis terarah terhadap model, database, layanan pengingat, layar jadwal,
+  keranjang, penjualan, dan beranda selesai tanpa error. Terdapat tiga `info`
+  pre-eksekusi pada `db_helper.dart` untuk pola `if` yang tidak memakai blok,
+  tanpa efek terhadap fitur.
+* Pengujian popup, suara, izin Android, migrasi database dari versi 7 ke 8,
+  serta proses jadwal end-to-end belum dilakukan pada emulator/perangkat nyata.
+
+## 9. Informasi Pengiriman dan Master Rekening Pesanan Terjadwal
+
+* Database schema dinaikkan menjadi versi **9**. Tabel `scheduled_orders`
+  menyimpan biaya pengiriman, alamat, serta snapshot nama bank, pemilik, dan
+  nomor rekening yang dipilih. Snapshot menjaga informasi pesanan lama tetap
+  konsisten jika rekening master kemudian diedit atau dihapus.
+* Tabel baru `bank_accounts` menjadi master data rekening lokal dengan CRUD
+  nama bank, nama pemilik, dan nomor rekening. Master dapat dikelola dari ikon
+  rekening di halaman Pemesanan Terjadwal.
+* Form jadwal kini meminta nama pemesan, biaya pengiriman, alamat pengiriman,
+  dan pilihan rekening dari master. Jika master masih kosong, form mengarahkan
+  kasir untuk membuat rekening lebih dulu.
+* Nilai `total` tetap menyimpan subtotal produk agar kompatibel dengan alur
+  sebelumnya; `grandTotal` menambahkan biaya pengiriman. Daftar pesanan
+  menampilkan keduanya serta alamat dan detail rekening.
+* Backup/restore schema 9 mencakup `bank_accounts` dan kolom pengiriman serta
+  snapshot rekening dalam `scheduled_orders`.
+* Tes model `scheduled_order_test.dart` mencakup round-trip persistensi detail
+  pengiriman/rekening dan total akhir. Migrasi database dan UI end-to-end
+  belum diuji pada perangkat Android.
+
+## 10. Cetak, Bagikan, dan PDF Pesanan Terjadwal
+
+* Setiap kartu di halaman **Pemesanan Terjadwal** memiliki aksi **Cetak**,
+  **Bagikan rincian**, dan **Buat PDF**.
+* Cetak membuka print dialog dari `printing`. PDF berisi identitas/status dan
+  waktu jatuh tempo pesanan, item dan subtotal, biaya pengiriman serta total,
+  alamat, snapshot rekening, dan catatan.
+* Bagikan menggunakan share sheet sistem dan memuat ringkasan teks pesanan
+  dengan rincian barang, biaya, alamat, serta rekening pembayaran.
+* Aksi **Buat PDF** menghasilkan PDF dan membuka share sheet agar pengguna
+  dapat menyimpan atau mengirim file. Nama file memakai ID pesanan.
+* Tes `scheduled_order_document_service_test.dart` memastikan layanan
+  menghasilkan dokumen PDF valid. Cetak fisik dan penyimpanan PDF perlu diuji
+  pada perangkat.

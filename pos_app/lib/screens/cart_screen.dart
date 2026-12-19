@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:uuid/uuid.dart';
 
+import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
@@ -10,6 +12,7 @@ import '../utils/formatters.dart';
 import '../services/receipt_service.dart';
 import '../services/thermal_printer_service.dart';
 import '../utils/receipt_formatter.dart';
+import 'bank_accounts_screen.dart';
 import 'thermal_printer_settings_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -106,7 +109,7 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                     )
                     .toList(),
-                onChanged: _ratesLoading
+                onChanged: _ratesLoading || cart.isCheckingOut
                     ? null
                     : (channel) {
                         if (channel != null) _selectChannel(channel, cart);
@@ -127,6 +130,7 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _commissionController,
+                  enabled: !cart.isCheckingOut,
                   decoration: InputDecoration(
                     labelText: 'Komisi ${_selectedChannel.label}',
                     suffixText: '%',
@@ -287,12 +291,258 @@ class _CartScreenState extends State<CartScreen> {
         ),
       );
     } catch (e) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text('Gagal checkout: $e')),
       );
     }
   }
+
+  Future<void> _scheduleOrder(CartProvider cart) async {
+    var bankAccounts = await DBHelper.instance.getBankAccounts();
+    if (!mounted) return;
+    if (bankAccounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tambahkan rekening di master data terlebih dahulu.'),
+        ),
+      );
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => const BankAccountsScreen()),
+      );
+      if (!mounted) return;
+      bankAccounts = await DBHelper.instance.getBankAccounts();
+      if (!mounted) return;
+      if (bankAccounts.isEmpty) return;
+    }
+
+    final customerController = TextEditingController();
+    final notesController = TextEditingController();
+    final shippingCostController = TextEditingController(text: '0');
+    final shippingAddressController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var selectedBankAccountId = bankAccounts.first.id;
+    var dueDate = DateTime.now().add(const Duration(hours: 24));
+    TimeOfDay dueTime = TimeOfDay(hour: dueDate.hour, minute: dueDate.minute);
+
+    if (!mounted) return;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Jadwalkan pemesanan'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: customerController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama pemesan',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateRequiredField,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: shippingCostController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Biaya pengiriman',
+                      prefixText: 'Rp ',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final parsed = double.tryParse(
+                        (value ?? '').trim().replaceAll(',', '.'),
+                      );
+                      return parsed == null || !parsed.isFinite || parsed < 0
+                          ? 'Masukkan biaya pengiriman yang valid'
+                          : null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: shippingAddressController,
+                    textCapitalization: TextCapitalization.sentences,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Alamat pengiriman',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateRequiredField,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: selectedBankAccountId,
+                    decoration: const InputDecoration(
+                      labelText: 'Rekening pembayaran',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: bankAccounts
+                        .map(
+                          (account) => DropdownMenuItem(
+                            value: account.id,
+                            child: Text(
+                              '${account.bankName} • ${account.accountNumber}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => selectedBankAccountId = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: notesController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: dueDate,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => dueDate = DateTime(
+                              picked.year,
+                              picked.month,
+                              picked.day,
+                              dueTime.hour,
+                              dueTime.minute,
+                            ));
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(
+                      '${dueDate.day}/${dueDate.month}/${dueDate.year}',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: dueTime,
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          dueTime = picked;
+                          dueDate = DateTime(
+                            dueDate.year,
+                            dueDate.month,
+                            dueDate.day,
+                            picked.hour,
+                            picked.minute,
+                          );
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.access_time),
+                    label: Text(dueTime.format(context)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Simpan jadwal'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final customerName = customerController.text.trim();
+    final notes = notesController.text.trim();
+    final shippingAddress = shippingAddressController.text.trim();
+    final shippingCost = double.tryParse(
+      shippingCostController.text.trim().replaceAll(',', '.'),
+    );
+    customerController.dispose();
+    notesController.dispose();
+    shippingCostController.dispose();
+    shippingAddressController.dispose();
+    if (result != true || !mounted) return;
+
+    if (!dueDate.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Waktu jatuh tempo harus di masa depan')),
+      );
+      return;
+    }
+    if (shippingCost == null || !shippingCost.isFinite || shippingCost < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Biaya pengiriman tidak valid')),
+      );
+      return;
+    }
+    final selectedAccount = bankAccounts.firstWhere(
+      (account) => account.id == selectedBankAccountId,
+    );
+
+    final order = ScheduledOrder(
+      id: const Uuid().v4(),
+      customerName: customerName,
+      shippingCost: shippingCost,
+      shippingAddress: shippingAddress,
+      bankAccountId: selectedAccount.id,
+      bankName: selectedAccount.bankName,
+      accountHolder: selectedAccount.accountHolder,
+      accountNumber: selectedAccount.accountNumber,
+      dueAt: dueDate,
+      createdAt: DateTime.now(),
+      notes: notes,
+      total: cart.total,
+      salesChannel: cart.salesChannel.name,
+      commissionRate: cart.commissionRate,
+      items: cart.lines
+          .map(
+            (line) => ScheduledOrderItem(
+              productId: line.product.id,
+              productName: line.product.name,
+              price: cart.unitPrice(line.product),
+              qty: line.qty,
+            ),
+          )
+          .toList(),
+    );
+    await DBHelper.instance.insertScheduledOrder(order);
+    cart.clear();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pemesanan terjadwal berhasil disimpan')),
+      );
+    }
+  }
+
+  String? _validateRequiredField(String? value) =>
+      value == null || value.trim().isEmpty ? 'Wajib diisi' : null;
 
   Future<void> _requestPayment(BuildContext context, CartProvider cart) async {
     if (_selectedChannel.isPlatform) {
@@ -321,10 +571,12 @@ class _CartScreenState extends State<CartScreen> {
                     onPressed: () {
                       final parsed =
                           double.tryParse(controller.text.replaceAll(',', '.'));
-                      if (parsed == null || parsed < cart.total) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      if (parsed == null ||
+                          !parsed.isFinite ||
+                          parsed < cart.total) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
                             content: Text(
-                                'Nominal harus angka dan minimal sebesar total.')));
+                                'Nominal harus angka yang valid dan minimal sebesar total.')));
                         return;
                       }
                       Navigator.pop(ctx, parsed);
@@ -339,6 +591,7 @@ class _CartScreenState extends State<CartScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>();
+    final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -347,7 +600,32 @@ class _CartScreenState extends State<CartScreen> {
           if (!cart.isEmpty)
             IconButton(
               icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: cart.clear,
+              onPressed: cart.isCheckingOut
+                  ? null
+                  : () async {
+                      final shouldClear = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Kosongkan keranjang?'),
+                          content: const Text(
+                            'Semua produk di keranjang akan dihapus.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Batal'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Kosongkan'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (shouldClear == true && context.mounted) {
+                        cart.clear();
+                      }
+                    },
               tooltip: 'Kosongkan keranjang',
             ),
         ],
@@ -360,7 +638,7 @@ class _CartScreenState extends State<CartScreen> {
                   Icon(
                     Icons.shopping_cart_outlined,
                     size: 56,
-                    color: Theme.of(context).colorScheme.outline,
+                    color: colors.outline,
                   ),
                   const SizedBox(height: 12),
                   const Text(
@@ -370,61 +648,135 @@ class _CartScreenState extends State<CartScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Pilih produk untuk mulai berjualan.',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    style: TextStyle(color: colors.onSurfaceVariant),
                   ),
                 ],
               ),
             )
-          : ListView.builder(
-              padding: const EdgeInsets.all(12),
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
               itemCount: cart.lines.length + 1,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 if (index == 0) return _buildChannelCard(cart);
                 final line = cart.lines[index - 1];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ShadCard(
-                    width: double.infinity,
-                    padding: EdgeInsets.zero,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        title: Text(line.product.name),
-                        subtitle: Text(
-                          cart.salesChannel.isPlatform
-                              ? 'Harga jual: ${formatCurrency(line.product.price)}\n'
-                                  'Harga ${cart.salesChannel.label}: ${formatCurrency(cart.unitPrice(line.product))}'
-                              : formatCurrency(line.product.price),
-                        ),
-                        leading: IconButton(
-                          icon: const Icon(Icons.remove_circle_outline),
-                          onPressed: () => cart.decrementQty(line.product.id),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${line.qty}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
+                return ShadCard(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  line.product.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  line.product.sku,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.add_circle_outline),
-                              onPressed: line.qty < line.product.stock
-                                  ? () => cart.incrementQty(line.product.id)
-                                  : null,
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () =>
-                                  cart.removeProduct(line.product.id),
-                            ),
-                          ],
-                        ),
+                          ),
+                          IconButton(
+                            tooltip: 'Hapus produk',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: cart.isCheckingOut
+                                ? null
+                                : () => cart.removeProduct(line.product.id),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Harga jual: ${formatCurrency(line.product.price)}',
+                                ),
+                                if (cart.salesChannel.isPlatform)
+                                  Text(
+                                    'Harga ${cart.salesChannel.label}: ${formatCurrency(cart.unitPrice(line.product))}',
+                                  ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Stok: ${line.product.stock}',
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Kurangi jumlah',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: cart.isCheckingOut
+                                ? null
+                                : () => cart.decrementQty(line.product.id),
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          SizedBox(
+                            width: 28,
+                            child: Text(
+                              '${line.qty}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Tambah jumlah',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: !cart.isCheckingOut &&
+                                    line.qty < line.product.stock
+                                ? () => cart.incrementQty(line.product.id)
+                                : null,
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Subtotal',
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            formatCurrency(cart.lineSubtotal(line)),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 );
               },
@@ -436,7 +788,7 @@ class _CartScreenState extends State<CartScreen> {
                 padding: const EdgeInsets.all(12),
                 child: ShadCard(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -445,13 +797,14 @@ class _CartScreenState extends State<CartScreen> {
                         children: [
                           Text(
                             cart.salesChannel.isPlatform
-                                ? 'Total order ${cart.salesChannel.label}'
-                                : 'Total',
+                                ? 'Total order platform (${cart.itemCount} item)'
+                                : 'Total (${cart.itemCount} item)',
+                            style: TextStyle(color: colors.onSurfaceVariant),
                           ),
                           Text(
                             formatCurrency(cart.total),
                             style: const TextStyle(
-                              fontSize: 20,
+                              fontSize: 21,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -462,26 +815,46 @@ class _CartScreenState extends State<CartScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: Text(
-                            'Komisi: ${formatCurrency(cart.platformFee)} • Bersih: ${formatCurrency(cart.netTotal)}',
-                            style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
+                            'Diterima setelah komisi: ${formatCurrency(cart.netTotal)}',
+                            style: TextStyle(color: colors.onSurfaceVariant),
                           ),
                         ),
                       ],
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: cart.isCheckingOut
+                              ? null
+                              : () => _scheduleOrder(cart),
+                          icon: const Icon(Icons.schedule_outlined),
+                          label: const Text('Jadwalkan pemesanan'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
                         child: ShadButton(
                           width: double.infinity,
-                          onPressed: () => _requestPayment(context, cart),
-                          leading: const Icon(Icons.check_circle_outline),
+                          onPressed: cart.isCheckingOut
+                              ? null
+                              : () => _requestPayment(context, cart),
+                          leading: cart.isCheckingOut
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: colors.onPrimary,
+                                  ),
+                                )
+                              : const Icon(Icons.check_circle_outline),
                           child: Text(
-                            cart.salesChannel.isPlatform
-                                ? 'Catat penjualan ${cart.salesChannel.label}'
-                                : 'Checkout',
+                            cart.isCheckingOut
+                                ? 'Memproses...'
+                                : cart.salesChannel.isPlatform
+                                    ? 'Catat penjualan ${cart.salesChannel.label}'
+                                    : 'Checkout',
                           ),
                         ),
                       ),
