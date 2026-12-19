@@ -10,6 +10,9 @@ Map<String, Object?> _payload({
   bool includeAdmin = true,
   String transactionId = 'tx-1',
   Object stock = 4,
+  List<Map<String, Object?>> categories = const [
+    {'name': 'Cake'},
+  ],
   List<Map<String, Object?>> settings = const [
     {'setting_key': 'home_background_color', 'setting_value': '#FFF5ED'},
   ],
@@ -34,6 +37,7 @@ Map<String, Object?> _payload({
             'images': '[]',
           },
         ],
+        'categories': categories,
         'transactions': [
           {
             'id': 'tx-1',
@@ -86,6 +90,7 @@ void main() {
       );
 
       expect(result['products'], hasLength(1));
+      expect(result['categories'], hasLength(1));
       expect(result['transactions'], hasLength(1));
       expect(result['transaction_items']!.single['transaction_id'], 'tx-1');
       expect(result['users']!.single['role'], 'admin');
@@ -104,6 +109,18 @@ void main() {
       );
 
       expect(result['app_settings'], settings);
+    });
+
+    test('preserves master product categories', () {
+      final categories = [
+        {'name': 'Cake'},
+        {'name': 'Minuman'},
+      ];
+      final result = BackupRestoreService.decodeBackupDocument(
+        _encodeBackup(_payload(categories: categories)),
+      );
+
+      expect(result['categories'], categories);
     });
 
     test('preserves scheduled order shipping and bank account snapshot', () {
@@ -159,7 +176,7 @@ void main() {
       );
     });
 
-    test('rejects a modified file before it can be restored', () {
+    test('rej ects a modified file before it can be restored', () {
       final document =
           jsonDecode(_encodeBackup(_payload())) as Map<String, dynamic>;
       document['data']['products'][0]['name'] = 'Tampered';

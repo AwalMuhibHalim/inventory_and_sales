@@ -14,7 +14,12 @@ import '../utils/formatters.dart';
 import 'bank_accounts_screen.dart';
 
 class ScheduledOrdersScreen extends StatefulWidget {
-  const ScheduledOrdersScreen({super.key});
+  const ScheduledOrdersScreen({
+    super.key,
+    this.onTransactionCompleted,
+  });
+
+  final VoidCallback? onTransactionCompleted;
 
   @override
   State<ScheduledOrdersScreen> createState() => _ScheduledOrdersScreenState();
@@ -51,6 +56,7 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
         }
         if (!mounted) return;
 
+        widget.onTransactionCompleted?.call();
         unawaited(
           context.read<SyncProvider>().syncTransactionInBackground(transaction),
         );

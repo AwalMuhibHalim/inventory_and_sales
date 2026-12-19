@@ -175,9 +175,10 @@ class TransactionDetailScreen extends StatelessWidget {
     try {
       await action(transaction);
     } catch (error) {
-      if (context.mounted)
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Struk gagal diproses: $error')));
+      }
     }
   }
 }

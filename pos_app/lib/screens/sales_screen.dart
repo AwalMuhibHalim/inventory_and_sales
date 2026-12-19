@@ -57,7 +57,9 @@ class _SalesScreenState extends State<SalesScreen> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const ScheduledOrdersScreen(),
+                builder: (_) => ScheduledOrdersScreen(
+                  onTransactionCompleted: widget.onTransactionCompleted,
+                ),
               ),
             ),
           ),

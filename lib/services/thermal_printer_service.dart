@@ -202,7 +202,8 @@ class ThermalPrinterService {
       ...generator.feed(2),
       ...generator.cut(),
     ];
-    if (!await PrintBluetoothThermal.writeBytes(bytes))
+    if (!await PrintBluetoothThermal.writeBytes(bytes)) {
       throw Exception('Printer tidak menerima data tes.');
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 
-- **Inventory** — kelola daftar produk (tambah, edit, hapus, cari, pantau stok menipis).
+- **Inventory** — kelola daftar produk (tambah, edit, hapus, cari, pantau stok menipis), termasuk mengisi nama dan harga dari foto price list.
 - **Penjualan** — pilih produk, masukkan ke keranjang, checkout, stok otomatis berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
 - **Riwayat Transaksi** — daftar transaksi yang sudah terjadi beserta detail item.

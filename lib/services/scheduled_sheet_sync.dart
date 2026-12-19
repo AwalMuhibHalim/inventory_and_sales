@@ -71,7 +71,9 @@ Future<void> scheduleDailySheetSyncs() async {
 Future<void> scheduleNextDailySheetSync(int hour,
     {required DateTime from}) async {
   if (defaultTargetPlatform != TargetPlatform.android ||
-      !_syncSlots.contains(hour)) return;
+      !_syncSlots.contains(hour)) {
+    return;
+  }
   var scheduledAt = DateTime(from.year, from.month, from.day, hour);
   if (!scheduledAt.isAfter(from)) {
     scheduledAt = scheduledAt.add(const Duration(days: 1));

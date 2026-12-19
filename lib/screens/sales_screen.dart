@@ -38,7 +38,6 @@ class _SalesScreenState extends State<SalesScreen> {
   @override
   Widget build(BuildContext context) {
     final inventory = context.watch<InventoryProvider>();
-    final cart = context.watch<CartProvider>();
 
     final products = inventory.products.where((p) {
       if (_query.isEmpty) return true;
@@ -57,7 +56,9 @@ class _SalesScreenState extends State<SalesScreen> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const ScheduledOrdersScreen(),
+                builder: (_) => ScheduledOrdersScreen(
+                  onTransactionCompleted: widget.onTransactionCompleted,
+                ),
               ),
             ),
           ),
@@ -76,19 +77,25 @@ class _SalesScreenState extends State<SalesScreen> {
                 icon: const Icon(Icons.shopping_cart),
                 onPressed: _openCart,
               ),
-              if (cart.itemCount > 0)
-                Positioned(
-                  right: 6,
-                  top: 6,
-                  child: CircleAvatar(
-                    radius: 8,
-                    backgroundColor: Colors.red,
-                    child: Text(
-                      '${cart.itemCount}',
-                      style: const TextStyle(color: Colors.white, fontSize: 10),
+              Selector<CartProvider, int>(
+                selector: (_, cart) => cart.itemCount,
+                builder: (context, itemCount, _) {
+                  if (itemCount == 0) return const SizedBox.shrink();
+                  return Positioned(
+                    right: 6,
+                    top: 6,
+                    child: CircleAvatar(
+                      radius: 8,
+                      backgroundColor: Colors.red,
+                      child: Text(
+                        '$itemCount',
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 10),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
+              ),
             ],
           ),
           const SizedBox(width: 8),
@@ -113,89 +120,121 @@ class _SalesScreenState extends State<SalesScreen> {
           Expanded(
             child: products.isEmpty
                 ? const Center(child: Text('Produk tidak ditemukan.'))
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 90),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 0.72,
-                    ),
-                    itemCount: products.length,
-                    itemBuilder: (context, index) {
-                      final product = products[index];
-                      final outOfStock = product.stock <= 0;
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      const spacing = 10.0;
+                      final gridWidth = constraints.maxWidth - 24;
+                      final crossAxisCount = ((gridWidth + spacing) / 230)
+                          .floor()
+                          .clamp(2, 5)
+                          .toInt();
+                      final cardWidth =
+                          (gridWidth - (crossAxisCount - 1) * spacing) /
+                              crossAxisCount;
+                      final imageHeight =
+                          (cardWidth * 0.72).clamp(104.0, 170.0).toDouble();
+                      final cardHeight = imageHeight + 108;
 
-                      return ShadCard(
-                        width: double.infinity,
-                        padding: EdgeInsets.zero,
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: outOfStock
-                                ? null
-                                : () => cart.addProduct(product),
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: ProductImageCarousel(
-                                      images: product.images,
-                                      height: 112,
-                                    ),
+                      return GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 90),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: crossAxisCount,
+                          crossAxisSpacing: spacing,
+                          mainAxisSpacing: spacing,
+                          childAspectRatio: cardWidth / cardHeight,
+                        ),
+                        itemCount: products.length,
+                        itemBuilder: (context, index) {
+                          final product = products[index];
+                          final outOfStock = product.stock <= 0;
+
+                          return ShadCard(
+                            width: double.infinity,
+                            padding: EdgeInsets.zero,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: outOfStock
+                                    ? null
+                                    : () => context
+                                        .read<CartProvider>()
+                                        .addProduct(product),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: ColoredBox(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .surfaceContainerHighest,
+                                          child: ProductImageCarousel(
+                                            images: product.images,
+                                            height: imageHeight,
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        product.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        formatCurrency(product.price),
+                                        style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        outOfStock
+                                            ? 'Stok habis'
+                                            : 'Stok: ${product.stock}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: outOfStock
+                                              ? Colors.red
+                                              : Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    product.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    formatCurrency(product.price),
-                                    style: TextStyle(
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    outOfStock
-                                        ? 'Stok habis'
-                                        : 'Stok: ${product.stock}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: outOfStock
-                                          ? Colors.red
-                                          : Colors.grey.shade600,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       );
                     },
                   ),
           ),
         ],
       ),
-      floatingActionButton: cart.isEmpty
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _openCart,
-              icon: const Icon(Icons.shopping_cart_checkout),
-              label: Text('Bayar (${formatCurrency(cart.total)})'),
-            ),
+      floatingActionButton:
+          Selector<CartProvider, ({bool isEmpty, double total})>(
+        selector: (_, cart) => (isEmpty: cart.isEmpty, total: cart.total),
+        builder: (context, cart, _) {
+          if (cart.isEmpty) return const SizedBox.shrink();
+          return FloatingActionButton.extended(
+            onPressed: _openCart,
+            icon: const Icon(Icons.shopping_cart_checkout),
+            label: Text('Bayar (${formatCurrency(cart.total)})'),
+          );
+        },
+      ),
     );
   }
 }

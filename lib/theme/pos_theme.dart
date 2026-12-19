@@ -157,7 +157,7 @@ class PosTheme {
         surfaceTintColor: Colors.transparent,
         indicatorColor: Color.lerp(backgroundColor, pine, 0.18),
         elevation: 0,
-        labelTextStyle: WidgetStatePropertyAll(
+        labelTextStyle: const WidgetStatePropertyAll(
           TextStyle(fontFamily: 'Geist', fontWeight: FontWeight.w600),
         ),
       ),
@@ -216,7 +216,7 @@ class PosTheme {
         primary: pine,
         primaryForeground: Colors.white,
         secondary: mint,
-        secondaryForeground: Color(0xFF124B3E),
+        secondaryForeground: const Color(0xFF124B3E),
         muted: Color.lerp(
           backgroundColor,
           foreground,
@@ -224,13 +224,13 @@ class PosTheme {
         )!,
         mutedForeground: foreground.withValues(alpha: 0.72),
         accent: mint,
-        accentForeground: Color(0xFF124B3E),
-        destructive: Color(0xFFB93838),
+        accentForeground: const Color(0xFF124B3E),
+        destructive: const Color(0xFFB93838),
         destructiveForeground: Colors.white,
         border: borderColor,
         input: borderColor,
         ring: actionColor,
-        selection: Color(0xFFB8DCCB),
+        selection: const Color(0xFFB8DCCB),
       ),
       radius: BorderRadius.circular(15),
       cardTheme: ShadCardTheme(

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 class ProductImageCarousel extends StatefulWidget {
@@ -20,6 +22,32 @@ class ProductImageCarousel extends StatefulWidget {
 
 class _ProductImageCarouselState extends State<ProductImageCarousel> {
   int _index = 0;
+  late List<Uint8List?> _decodedImages;
+
+  @override
+  void initState() {
+    super.initState();
+    _decodedImages = _decodeImages(widget.images);
+  }
+
+  @override
+  void didUpdateWidget(covariant ProductImageCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.images, widget.images)) {
+      _decodedImages = _decodeImages(widget.images);
+      _index = 0;
+    }
+  }
+
+  List<Uint8List?> _decodeImages(List<String> images) {
+    return images.map((image) {
+      try {
+        return base64Decode(image);
+      } on FormatException {
+        return null;
+      }
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,18 +67,20 @@ class _ProductImageCarouselState extends State<ProductImageCarousel> {
             itemCount: widget.images.length,
             onPageChanged: (index) => setState(() => _index = index),
             itemBuilder: (context, index) {
-              try {
-                return Image.memory(
-                  base64Decode(widget.images[index]),
-                  fit: widget.fit,
-                  width: double.infinity,
-                  errorBuilder: (_, __, ___) => const Center(
-                    child: Icon(Icons.broken_image_outlined, size: 42),
-                  ),
-                );
-              } catch (_) {
-                return const Center(child: Icon(Icons.broken_image_outlined, size: 42));
+              final image = _decodedImages[index];
+              if (image == null) {
+                return const Center(
+                    child: Icon(Icons.broken_image_outlined, size: 42));
               }
+              return Image.memory(
+                image,
+                fit: widget.fit,
+                width: double.infinity,
+                gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => const Center(
+                  child: Icon(Icons.broken_image_outlined, size: 42),
+                ),
+              );
             },
           ),
           if (widget.images.length > 1)

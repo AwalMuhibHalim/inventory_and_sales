@@ -23,6 +23,7 @@ class BackupRestoreService {
       'stock',
       'images',
     },
+    'categories': {'name'},
     'transactions': {
       'id',
       'date',
@@ -227,6 +228,8 @@ class BackupRestoreService {
           nullableNumberValue('cost_price') &&
           numberValue('price') &&
           row['stock'] is int,
+      'categories' => stringValue('name') &&
+          (row['name']! as String).trim().isNotEmpty,
       'transactions' => stringValue('id') &&
           stringValue('date') &&
           DateTime.tryParse(row['date']! as String) != null &&

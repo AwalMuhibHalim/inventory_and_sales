@@ -58,8 +58,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               child: const Text('Batal')),
           FilledButton(
               onPressed: () {
-                if (formKey.currentState!.validate())
+                if (formKey.currentState!.validate()) {
                   Navigator.pop(dialogContext, true);
+                }
               },
               child: const Text('Buat akun')),
         ],
@@ -79,9 +80,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Akun kasir berhasil dibuat')));
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Gagal membuat akun: $error')));
+      }
     } finally {
       username.dispose();
       password.dispose();
@@ -99,14 +101,17 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         body: FutureBuilder<List<AppUser>>(
           future: _cashiers,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting)
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
-            if (snapshot.hasError)
+            }
+            if (snapshot.hasError) {
               return Center(
                   child: Text('Gagal memuat akun: ${snapshot.error}'));
+            }
             final users = snapshot.data ?? [];
-            if (users.isEmpty)
+            if (users.isEmpty) {
               return const Center(child: Text('Belum ada akun kasir.'));
+            }
             return ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: users.length,

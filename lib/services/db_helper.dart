@@ -8,7 +8,7 @@ import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 
 class DBHelper {
-  static const databaseVersion = 9;
+  static const databaseVersion = 10;
   static const defaultLowStockThreshold = 5;
   static const maxLowStockThreshold = 9999;
 
@@ -41,6 +41,11 @@ class DBHelper {
             price REAL NOT NULL,
             stock INTEGER NOT NULL,
             images TEXT NOT NULL DEFAULT '[]'
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE categories (
+            name TEXT PRIMARY KEY COLLATE NOCASE
           )
         ''');
 
@@ -237,6 +242,19 @@ class DBHelper {
             )
           ''');
         }
+        if (oldVersion < 10) {
+          await db.execute('''
+            CREATE TABLE categories (
+              name TEXT PRIMARY KEY COLLATE NOCASE
+            )
+          ''');
+          await db.execute('''
+            INSERT OR IGNORE INTO categories (name)
+            SELECT DISTINCT TRIM(category)
+            FROM products
+            WHERE TRIM(category) <> ''
+          ''');
+        }
       },
     );
   }
@@ -249,13 +267,106 @@ class DBHelper {
     return maps.map((m) => Product.fromMap(m)).toList();
   }
 
-  Future<void> insertProduct(Product product) async {
+  Future<List<String>> getCategories() async {
+    final db = await database;
+    final rows = await db.query('categories', orderBy: 'name COLLATE NOCASE');
+    return rows.map((row) => row['name']! as String).toList();
+  }
+
+  Future<void> addCategory(String name) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Kategori tidak boleh kosong');
+    }
     final db = await database;
     await db.insert(
-      'products',
-      product.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.abort,
+      'categories',
+      {'name': normalizedName},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+  }
+
+  Future<String> getNextProductSku() async {
+    final db = await database;
+    final number = await _nextProductSkuNumber(db);
+    return 'P${number.toString().padLeft(5, '0')}';
+  }
+
+  Future<String> insertProductWithGeneratedSku(Product product) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final number = await _nextProductSkuNumber(txn);
+      final sku = 'P${number.toString().padLeft(5, '0')}';
+      product.sku = sku;
+      await _insertCategory(txn, product.category);
+      await txn.insert(
+        'products',
+        product.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+      await txn.insert(
+        'app_settings',
+        {
+          'setting_key': 'next_product_sku_number',
+          'setting_value': '${number + 1}',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return sku;
+    });
+  }
+
+  Future<int> _nextProductSkuNumber(DatabaseExecutor executor) async {
+    final settings = await executor.query(
+      'app_settings',
+      columns: ['setting_value'],
+      where: 'setting_key = ?',
+      whereArgs: ['next_product_sku_number'],
+      limit: 1,
+    );
+    final savedNumber = settings.isEmpty
+        ? 1
+        : int.tryParse(settings.first['setting_value']! as String) ?? 1;
+    final rows = await executor.query('products', columns: ['sku']);
+    var highestExistingNumber = 0;
+    final skuPattern = RegExp(r'^P(\d{1,5})$', caseSensitive: false);
+    for (final row in rows) {
+      final match = skuPattern.firstMatch(row['sku']! as String);
+      final number = int.tryParse(match?.group(1) ?? '');
+      if (number != null && number > highestExistingNumber) {
+        highestExistingNumber = number;
+      }
+    }
+
+    final nextNumber = savedNumber > highestExistingNumber
+        ? savedNumber
+        : highestExistingNumber + 1;
+    if (nextNumber > 99999) {
+      throw StateError('Batas SKU P99999 sudah tercapai');
+    }
+    return nextNumber < 1 ? 1 : nextNumber;
+  }
+
+  Future<void> _insertCategory(DatabaseExecutor executor, String name) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) return;
+    await executor.insert(
+      'categories',
+      {'name': normalizedName},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<void> insertProduct(Product product) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _insertCategory(txn, product.category);
+      await txn.insert(
+        'products',
+        product.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+    });
   }
 
   Future<bool> skuExists(String sku, {String? excludingId}) async {
@@ -272,12 +383,15 @@ class DBHelper {
 
   Future<void> updateProduct(Product product) async {
     final db = await database;
-    await db.update(
-      'products',
-      product.toMap(),
-      where: 'id = ?',
-      whereArgs: [product.id],
-    );
+    await db.transaction((txn) async {
+      await _insertCategory(txn, product.category);
+      await txn.update(
+        'products',
+        product.toMap(),
+        where: 'id = ?',
+        whereArgs: [product.id],
+      );
+    });
   }
 
   Future<void> deleteProduct(String id) async {
@@ -313,12 +427,14 @@ class DBHelper {
       for (final item in transaction.items) {
         final rows = await txn.query('products',
             where: 'id = ?', whereArgs: [item.productId], limit: 1);
-        if (rows.isEmpty)
+        if (rows.isEmpty) {
           throw Exception('Produk ${item.productName} tidak lagi tersedia');
+        }
         final current = Product.fromMap(rows.first);
-        if (current.stock < item.qty)
+        if (current.stock < item.qty) {
           throw Exception(
               'Stok ${current.name} tidak cukup (tersedia ${current.stock})');
+        }
         if (current.costPrice != null &&
             (!current.costPrice!.isFinite || current.costPrice! < 0)) {
           throw StateError('HPP produk ${current.name} tidak valid');
@@ -335,9 +451,10 @@ class DBHelper {
         final changed = await txn.rawUpdate(
             'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
             [item.qty, item.productId, item.qty]);
-        if (changed != 1)
+        if (changed != 1) {
           throw Exception(
               'Stok ${current.name} berubah. Muat ulang keranjang.');
+        }
       }
       final total =
           transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
@@ -454,6 +571,146 @@ class DBHelper {
     );
   }
 
+  Future<SaleTransaction> completeScheduledOrder(String id) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final orderRows = await txn.query(
+        'scheduled_orders',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (orderRows.isEmpty) {
+        throw StateError('Pesanan terjadwal tidak ditemukan');
+      }
+
+      final order = ScheduledOrder.fromMap(orderRows.first);
+      final transactionId = 'scheduled-${order.id}';
+      if (order.status == 'completed') {
+        final transactionRows = await txn.query(
+          'transactions',
+          where: 'id = ?',
+          whereArgs: [transactionId],
+          limit: 1,
+        );
+        if (transactionRows.isEmpty) {
+          throw StateError('Pesanan sudah selesai tanpa transaksi penjualan');
+        }
+        final itemRows = await txn.query(
+          'transaction_items',
+          where: 'transaction_id = ?',
+          whereArgs: [transactionId],
+        );
+        return SaleTransaction.fromMap(
+          transactionRows.first,
+          itemRows.map(TransactionItem.fromMap).toList(),
+        );
+      }
+      if (order.status != 'pending') {
+        throw StateError('Pesanan yang dibatalkan tidak dapat diselesaikan');
+      }
+
+      final salesChannel = SalesChannel.fromValue(order.salesChannel);
+      if (!order.commissionRate.isFinite ||
+          order.commissionRate < 0 ||
+          order.commissionRate >= 100 ||
+          (!salesChannel.isPlatform && order.commissionRate != 0)) {
+        throw StateError('Persentase komisi platform tidak valid');
+      }
+      if (!order.total.isFinite ||
+          order.total < 0 ||
+          !order.shippingCost.isFinite ||
+          order.shippingCost < 0 ||
+          !order.grandTotal.isFinite) {
+        throw StateError('Total pesanan tidak valid');
+      }
+      if (order.items.isEmpty) {
+        throw StateError('Pesanan tidak memiliki produk');
+      }
+
+      final transactionItems = <TransactionItem>[];
+      for (final orderItem in order.items) {
+        if (!orderItem.price.isFinite ||
+            orderItem.price < 0 ||
+            orderItem.qty <= 0) {
+          throw StateError('Rincian produk dalam pesanan tidak valid');
+        }
+        final productRows = await txn.query(
+          'products',
+          where: 'id = ?',
+          whereArgs: [orderItem.productId],
+          limit: 1,
+        );
+        if (productRows.isEmpty) {
+          throw StateError(
+            'Produk ${orderItem.productName} tidak lagi tersedia',
+          );
+        }
+        final product = Product.fromMap(productRows.first);
+        if (product.stock < orderItem.qty) {
+          throw StateError(
+            'Stok ${product.name} tidak cukup (tersedia ${product.stock})',
+          );
+        }
+        if (product.costPrice != null &&
+            (!product.costPrice!.isFinite || product.costPrice! < 0)) {
+          throw StateError('HPP produk ${product.name} tidak valid');
+        }
+        transactionItems.add(
+          TransactionItem(
+            productId: orderItem.productId,
+            productName: product.name,
+            price: orderItem.price,
+            costPrice: product.costPrice,
+            qty: orderItem.qty,
+          ),
+        );
+      }
+
+      final total = transactionItems.fold<double>(
+        0,
+        (sum, item) => sum + item.subtotal,
+      );
+      if (!total.isFinite || (total - order.total).abs() > 0.01) {
+        throw StateError('Total rincian pesanan tidak sesuai');
+      }
+
+      final transaction = SaleTransaction(
+        id: transactionId,
+        date: DateTime.now(),
+        total: order.total,
+        amountPaid: order.grandTotal,
+        salesChannel: salesChannel,
+        commissionRate: order.commissionRate,
+        platformFee: salesChannel.isPlatform
+            ? (order.total * order.commissionRate / 100).roundToDouble()
+            : 0,
+        items: transactionItems,
+      );
+      await txn.insert('transactions', transaction.toMap());
+      for (final item in transactionItems) {
+        await txn.insert('transaction_items', item.toMap(transactionId));
+        final changed = await txn.rawUpdate(
+          'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+          [item.qty, item.productId, item.qty],
+        );
+        if (changed != 1) {
+          throw StateError('Stok ${item.productName} berubah. Coba lagi.');
+        }
+      }
+      final changed = await txn.update(
+        'scheduled_orders',
+        {'status': 'completed'},
+        where: 'id = ? AND status = ?',
+        whereArgs: [order.id, 'pending'],
+      );
+      if (changed != 1) {
+        throw StateError('Status pesanan berubah. Muat ulang daftar pesanan.');
+      }
+      return transaction;
+    });
+  }
+
   Future<void> deleteScheduledOrder(String id) async {
     final db = await database;
     await db.delete('scheduled_orders', where: 'id = ?', whereArgs: [id]);
@@ -539,6 +796,7 @@ class DBHelper {
     return db.transaction((txn) async {
       return {
         'products': await txn.query('products'),
+        'categories': await txn.query('categories'),
         'transactions': await txn.query('transactions'),
         'transaction_items': await txn.query('transaction_items'),
         'users': await txn.query('users'),
@@ -557,6 +815,7 @@ class DBHelper {
       await txn.delete('transaction_items');
       await txn.delete('transactions');
       await txn.delete('products');
+      await txn.delete('categories');
       await txn.delete('users');
       await txn.delete('app_settings');
       await txn.delete('scheduled_orders');
@@ -564,6 +823,7 @@ class DBHelper {
 
       final batch = txn.batch();
       for (final table in const [
+        'categories',
         'products',
         'transactions',
         'transaction_items',
@@ -762,6 +1022,7 @@ class DBHelper {
     var affected = 0;
     await db.transaction((txn) async {
       for (final incoming in products) {
+        await _insertCategory(txn, incoming.category);
         final byId = await txn.query('products',
             where: 'id = ?', whereArgs: [incoming.id], limit: 1);
         if (byId.isNotEmpty) {

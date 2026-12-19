@@ -39,11 +39,13 @@ class AuthService {
       required String password,
       required String role}) async {
     final normalized = username.trim();
-    if (normalized.length < 3)
+    if (normalized.length < 3) {
       throw Exception('Nama pengguna minimal 3 karakter');
+    }
     if (password.length < 6) throw Exception('Kata sandi minimal 6 karakter');
-    if (role != 'admin' && role != 'cashier')
+    if (role != 'admin' && role != 'cashier') {
       throw Exception('Peran pengguna tidak valid');
+    }
     final salt = _uuid.v4();
     final db = await DBHelper.instance.database;
     await db.insert('users', {

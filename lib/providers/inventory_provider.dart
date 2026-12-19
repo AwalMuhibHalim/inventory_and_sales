@@ -73,7 +73,6 @@ class InventoryProvider extends ChangeNotifier {
     if (!costPrice.isFinite || costPrice < 0) {
       throw ArgumentError('HPP harus angka nol atau lebih');
     }
-    if (await _db.skuExists(sku)) throw Exception('SKU sudah digunakan');
     final product = Product(
       id: _uuid.v4(),
       name: name,
@@ -84,7 +83,7 @@ class InventoryProvider extends ChangeNotifier {
       stock: stock,
       images: images,
     );
-    await _db.insertProduct(product);
+    await _db.insertProductWithGeneratedSku(product);
     await loadProducts();
     unawaited(_sync?.syncProductInBackground(product));
   }

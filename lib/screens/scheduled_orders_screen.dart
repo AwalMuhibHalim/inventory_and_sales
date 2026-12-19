@@ -1,14 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/scheduled_order.dart';
+import '../models/transaction.dart';
+import '../providers/inventory_provider.dart';
+import '../providers/sync_provider.dart';
 import '../services/db_helper.dart';
 import '../services/scheduled_order_document_service.dart';
 import '../utils/formatters.dart';
 import 'bank_accounts_screen.dart';
 
 class ScheduledOrdersScreen extends StatefulWidget {
-  const ScheduledOrdersScreen({super.key});
+  const ScheduledOrdersScreen({
+    super.key,
+    this.onTransactionCompleted,
+  });
+
+  final VoidCallback? onTransactionCompleted;
 
   @override
   State<ScheduledOrdersScreen> createState() => _ScheduledOrdersScreenState();
@@ -30,8 +41,48 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
   }
 
   Future<void> _setStatus(ScheduledOrder order, String status) async {
-    await DBHelper.instance.updateScheduledOrderStatus(order.id, status);
-    await _refresh();
+    try {
+      if (status == 'completed') {
+        final SaleTransaction transaction =
+            await DBHelper.instance.completeScheduledOrder(order.id);
+        if (!mounted) return;
+
+        widget.onTransactionCompleted?.call();
+        unawaited(
+          context.read<SyncProvider>().syncTransactionInBackground(transaction),
+        );
+
+        Object? inventoryRefreshError;
+        try {
+          await context.read<InventoryProvider>().loadProducts();
+        } catch (error) {
+          inventoryRefreshError = error;
+        }
+        try {
+          await _refresh();
+        } catch (error) {
+          _showActionError('Daftar pesanan gagal dimuat ulang', error);
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pesanan selesai dan masuk ke riwayat transaksi.'),
+          ),
+        );
+        if (inventoryRefreshError != null) {
+          _showActionError(
+            'Transaksi tersimpan, tetapi stok di tampilan gagal diperbarui',
+            inventoryRefreshError,
+          );
+        }
+        return;
+      }
+
+      await DBHelper.instance.updateScheduledOrderStatus(order.id, status);
+      if (mounted) await _refresh();
+    } catch (error) {
+      _showActionError('Pesanan gagal diperbarui', error);
+    }
   }
 
   Future<void> _printOrder(ScheduledOrder order) async {

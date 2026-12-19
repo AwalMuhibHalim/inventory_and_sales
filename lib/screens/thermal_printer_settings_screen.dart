@@ -59,8 +59,9 @@ class _ThermalPrinterSettingsScreenState
         _connected = values[4] as bool;
       });
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -113,8 +114,9 @@ class _ThermalPrinterSettingsScreenState
       if (success != null) _message(success);
       await _load();
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         _message(e.toString().replaceFirst('Exception: ', ''), error: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -258,11 +260,11 @@ class _ThermalPrinterSettingsScreenState
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
-            ShadCard(
+            const ShadCard(
               width: double.infinity,
               padding: EdgeInsets.zero,
               child: Column(
-                children: const [
+                children: [
                   ListTile(
                     leading: Icon(Icons.person_outline),
                     title: Text('Struk pelanggan'),
