@@ -49,7 +49,8 @@ sama setelah backup baru berhasil dibuat. File berada di penyimpanan bersama,
 sehingga tetap ada setelah aplikasi dihapus dan dapat dipulihkan dari menu
 **Backup & Restore** atau dipindahkan secara manual. Backup otomatis dijadwalkan
 setelah aplikasi dibuka setidaknya sekali. Android dapat menunda eksekusi karena
-batasan baterai; waktu tepat tidak dijamin.
+batasan baterai; waktu tepat tidak dijamin. File di Downloads tidak dienkripsi,
+dapat dilihat atau disalin melalui pengelola file, dan memuat data sensitif.
 
 ## Struktur Proyek
 

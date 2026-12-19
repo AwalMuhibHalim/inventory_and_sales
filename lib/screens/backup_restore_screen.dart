@@ -269,7 +269,9 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     'setiap pukul 00.00 dan menggantikan file sebelumnya. '
                     'Android dapat menunda eksekusi untuk menghemat baterai. '
                     'File disimpan di Downloads/POS App, tetap ada setelah '
-                    'aplikasi dihapus, dan dapat disalin ke perangkat lain.',
+                    'aplikasi dihapus, dan dapat disalin ke perangkat lain. '
+                    'File tidak dienkripsi dan dapat dilihat melalui pengelola '
+                    'file; jaga keamanan perangkat.',
                   ),
                   const SizedBox(height: 8),
                   if (_isLoadingAutomaticBackup)
