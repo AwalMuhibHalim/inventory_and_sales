@@ -26,6 +26,7 @@ class BackupRestoreService {
     'transactions': {
       'id',
       'date',
+      'created_at',
       'total',
       'amount_paid',
       'change_due',
@@ -230,6 +231,8 @@ class BackupRestoreService {
       'transactions' => stringValue('id') &&
           stringValue('date') &&
           DateTime.tryParse(row['date']! as String) != null &&
+          stringValue('created_at') &&
+          DateTime.tryParse(row['created_at']! as String) != null &&
           const {'store', 'gojek', 'shopee', 'grab'}
               .contains(row['sales_channel']) &&
           numberValue('total') &&

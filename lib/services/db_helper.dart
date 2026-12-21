@@ -497,6 +497,103 @@ class DBHelper {
     return result;
   }
 
+  Future<void> updateTransactionDate(String id, DateTime date) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        columns: ['date'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Transaksi tidak ditemukan');
+
+      final dateValue = rows.first['date'] as String?;
+      final transactionDate =
+          dateValue == null ? null : DateTime.tryParse(dateValue);
+      final now = DateTime.now();
+      if (transactionDate == null ||
+          !SaleTransaction.isWithinModificationWindow(transactionDate, now)) {
+        throw StateError(
+          'Transaksi hanya dapat diedit maksimal 1 minggu dari tanggal transaksi',
+        );
+      }
+      if (date.isAfter(now)) {
+        throw ArgumentError('Tanggal transaksi tidak boleh di masa depan');
+      }
+
+      final changed = await txn.update(
+        'transactions',
+        {'date': date.toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (changed != 1) throw StateError('Tanggal transaksi gagal diperbarui');
+    });
+  }
+
+  Future<void> deleteTransaction(String id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        columns: ['date'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Transaksi tidak ditemukan');
+
+      final dateValue = rows.first['date'] as String?;
+      final transactionDate =
+          dateValue == null ? null : DateTime.tryParse(dateValue);
+      if (transactionDate == null ||
+          !SaleTransaction.isWithinModificationWindow(
+            transactionDate,
+            DateTime.now(),
+          )) {
+        throw StateError(
+          'Transaksi hanya dapat dihapus maksimal 1 minggu dari tanggal transaksi',
+        );
+      }
+
+      final items = await txn.query(
+        'transaction_items',
+        columns: ['product_id', 'qty'],
+        where: 'transaction_id = ?',
+        whereArgs: [id],
+      );
+      final restoredStock = <String, int>{};
+      for (final item in items) {
+        final productId = item['product_id'] as String;
+        restoredStock.update(
+          productId,
+          (quantity) => quantity + (item['qty'] as int),
+          ifAbsent: () => item['qty'] as int,
+        );
+      }
+      for (final entry in restoredStock.entries) {
+        await txn.rawUpdate(
+          'UPDATE products SET stock = stock + ? WHERE id = ?',
+          [entry.value, entry.key],
+        );
+      }
+
+      await txn.delete(
+        'transaction_items',
+        where: 'transaction_id = ?',
+        whereArgs: [id],
+      );
+      final deleted = await txn.delete(
+        'transactions',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (deleted != 1) throw StateError('Transaksi gagal dihapus');
+    });
+  }
+
   // ---------------- SCHEDULED ORDERS ----------------
 
   Future<void> insertScheduledOrder(ScheduledOrder order) async {

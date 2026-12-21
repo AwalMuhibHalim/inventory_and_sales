@@ -6,6 +6,7 @@ import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
 import '../utils/formatters.dart';
 import '../widgets/product_image_carousel.dart';
+import 'barcode_scanner_screen.dart';
 import 'cart_screen.dart';
 import 'thermal_printer_settings_screen.dart';
 import 'scheduled_orders_screen.dart';
@@ -24,6 +25,34 @@ class SalesScreen extends StatefulWidget {
 
 class _SalesScreenState extends State<SalesScreen> {
   String _query = '';
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scanBarcode() async {
+    final barcode = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()),
+    );
+    final sku = barcode?.trim();
+    if (sku == null || sku.isEmpty || !mounted) return;
+
+    setState(() {
+      _query = sku;
+      _searchController.text = sku;
+    });
+    final found = context.read<InventoryProvider>().allProducts.any(
+          (product) => product.sku.toLowerCase() == sku.toLowerCase(),
+        );
+    if (!found) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Produk dengan barcode "$sku" tidak ditemukan')),
+      );
+    }
+  }
 
   Future<void> _openCart() async {
     final completed = await Navigator.push<bool>(
@@ -39,7 +68,7 @@ class _SalesScreenState extends State<SalesScreen> {
   Widget build(BuildContext context) {
     final inventory = context.watch<InventoryProvider>();
 
-    final products = inventory.products.where((p) {
+    final products = inventory.allProducts.where((p) {
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
       return p.name.toLowerCase().contains(q) ||
@@ -106,9 +135,15 @@ class _SalesScreenState extends State<SalesScreen> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
+              controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Cari produk...',
+                hintText: 'Cari nama, SKU, atau scan barcode...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: 'Scan barcode produk',
+                  onPressed: _scanBarcode,
+                  icon: const Icon(Icons.qr_code_scanner),
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

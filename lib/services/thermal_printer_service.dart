@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
+import '../models/product.dart';
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
 import '../utils/formatters.dart';
@@ -69,6 +70,20 @@ class ThermalPrinterService {
       int.tryParse(await DBHelper.instance.getAppSetting(_paperKey) ?? '') ??
       58;
 
+  static Future<void> _ensureSavedPrinterConnected() async {
+    final address = await savedAddress();
+    if (address == null || address.isEmpty) {
+      throw Exception(
+        'Pilih printer Bluetooth terlebih dahulu di menu Pengaturan Printer.',
+      );
+    }
+    await _ensurePermission();
+    if (!await PrintBluetoothThermal.bluetoothEnabled) {
+      throw Exception('Bluetooth perangkat sedang mati.');
+    }
+    if (!await PrintBluetoothThermal.connectionStatus) await connect(address);
+  }
+
   static Future<void> connect(String address) async {
     await _ensurePermission();
     if (!await PrintBluetoothThermal.bluetoothEnabled) {
@@ -87,16 +102,7 @@ class ThermalPrinterService {
     SaleTransaction transaction, {
     ReceiptPrintMode mode = ReceiptPrintMode.customer,
   }) async {
-    final address = await savedAddress();
-    if (address == null || address.isEmpty) {
-      throw Exception(
-          'Pilih printer Bluetooth terlebih dahulu di menu Pengaturan Printer.');
-    }
-    await _ensurePermission();
-    if (!await PrintBluetoothThermal.bluetoothEnabled) {
-      throw Exception('Bluetooth perangkat sedang mati.');
-    }
-    if (!await PrintBluetoothThermal.connectionStatus) await connect(address);
+    await _ensureSavedPrinterConnected();
     final profile = await CapabilityProfile.load();
     final paper = await paperWidth();
     final thermalHeader = await ReceiptSettingsService.thermalHeader();
@@ -151,6 +157,50 @@ class ThermalPrinterService {
     if (!await PrintBluetoothThermal.writeBytes(bytes)) {
       throw Exception(
           'Printer tidak menerima data struk. Periksa kertas dan koneksi Bluetooth.');
+    }
+  }
+
+  static Future<void> printProductBarcode(Product product) async {
+    if (!RegExp(r'^[\x20-\x7E]+$').hasMatch(product.sku) ||
+        product.sku.length < 2) {
+      throw ArgumentError(
+        'SKU harus berisi minimal 2 karakter ASCII untuk dicetak sebagai Code 128.',
+      );
+    }
+    await _ensureSavedPrinterConnected();
+    final profile = await CapabilityProfile.load();
+    final paper = await paperWidth();
+    final generator =
+        Generator(paper == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
+    final maxCharsPerLine = paper == 80 ? 48 : 32;
+    final bytes = <int>[
+      ...generator.reset(),
+      ...generator.text(
+        product.name,
+        styles: const PosStyles(align: PosAlign.center, bold: true),
+        maxCharsPerLine: maxCharsPerLine,
+        linesAfter: 1,
+      ),
+      ...generator.barcode(
+        Barcode.code128('{B${product.sku}'.split('')),
+        width: 3,
+        height: 90,
+        textPos: BarcodeText.below,
+        align: PosAlign.center,
+      ),
+      ...generator.text(
+        formatCurrency(product.price),
+        styles: const PosStyles(align: PosAlign.center, bold: true),
+        maxCharsPerLine: maxCharsPerLine,
+        linesAfter: 2,
+      ),
+      ...generator.feed(2),
+      ...generator.cut(),
+    ];
+    if (!await PrintBluetoothThermal.writeBytes(bytes)) {
+      throw Exception(
+        'Printer tidak menerima label barcode. Periksa kertas dan koneksi Bluetooth.',
+      );
     }
   }
 

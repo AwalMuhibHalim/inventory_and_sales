@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/transaction.dart';
+import '../providers/inventory_provider.dart';
 import '../services/db_helper.dart';
 import '../utils/formatters.dart';
 import 'transaction_detail_screen.dart';
@@ -27,6 +29,132 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final next = DBHelper.instance.getTransactions();
     setState(() => _future = next);
     await next;
+  }
+
+  Future<void> _editDate(SaleTransaction transaction) async {
+    if (!transaction.canModifyAt(DateTime.now())) {
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Transaksi hanya dapat diubah dalam 1 minggu dari tanggal transaksi',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    final now = DateTime.now();
+    final localDate = transaction.date.toLocal();
+    final initialDate = localDate.isAfter(now)
+        ? DateTime(now.year, now.month, now.day)
+        : DateTime(localDate.year, localDate.month, localDate.day);
+    final selectedDate = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(now.year, now.month, now.day),
+      helpText: 'Pilih tanggal transaksi',
+    );
+    if (selectedDate == null || !mounted) return;
+
+    final updatedDate = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      localDate.hour,
+      localDate.minute,
+      localDate.second,
+      localDate.millisecond,
+    );
+    try {
+      await DBHelper.instance.updateTransactionDate(
+        transaction.id,
+        updatedDate,
+      );
+      if (!mounted) return;
+      setState(() => _future = DBHelper.instance.getTransactions());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tanggal transaksi diperbarui')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tanggal transaksi gagal diperbarui: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteTransaction(SaleTransaction transaction) async {
+    if (!transaction.canModifyAt(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Transaksi hanya dapat dihapus dalam 1 minggu dari tanggal transaksi',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus transaksi?'),
+        content: const Text(
+          'Stok produk pada transaksi ini akan dikembalikan. '
+          'Tindakan ini tidak dapat dibatalkan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await DBHelper.instance.deleteTransaction(transaction.id);
+      if (!mounted) return;
+      setState(() => _future = DBHelper.instance.getTransactions());
+      try {
+        await context.read<InventoryProvider>().loadProducts();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Transaksi dihapus dan stok dikembalikan, tetapi tampilan '
+                'inventory gagal diperbarui: $error',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Transaksi dihapus dan stok dikembalikan'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Transaksi gagal dihapus: $error')),
+        );
+      }
+    }
   }
 
   @override
@@ -104,8 +232,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             title: 'Tidak ada hasil',
                             message: 'Coba kata pencarian lain.')
                       else
-                        ...visible.map((transaction) =>
-                            _TransactionCard(transaction: transaction)),
+                        ...visible.map(
+                          (transaction) => _TransactionCard(
+                            transaction: transaction,
+                            canModify:
+                                transaction.canModifyAt(DateTime.now()),
+                            onEdit: () => _editDate(transaction),
+                            onDelete: () => _deleteTransaction(transaction),
+                          ),
+                        ),
                     ],
                   ),
           );
@@ -116,8 +251,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
 }
 
 class _TransactionCard extends StatelessWidget {
-  const _TransactionCard({required this.transaction});
+  const _TransactionCard({
+    required this.transaction,
+    required this.canModify,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
   final SaleTransaction transaction;
+  final bool canModify;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -177,15 +321,47 @@ class _TransactionCard extends StatelessWidget {
                       ),
                     ])),
                 const SizedBox(width: 8),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text('Omzet', style: theme.textTheme.bodySmall),
-                  Text(formatCurrency(transaction.total),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('Omzet', style: theme.textTheme.bodySmall),
+                    Text(
+                      formatCurrency(transaction.total),
                       style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Icon(Icons.chevron_right,
-                      size: 18, color: theme.colorScheme.onSurfaceVariant),
-                ]),
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    PopupMenuButton<_TransactionAction>(
+                      tooltip: 'Aksi transaksi',
+                      onSelected: (action) {
+                        if (action == _TransactionAction.edit) {
+                          onEdit();
+                        } else {
+                          onDelete();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: _TransactionAction.edit,
+                          enabled: canModify,
+                          child: Text(
+                            canModify
+                                ? 'Ubah tanggal (maks. 1 minggu)'
+                                : 'Batas 1 minggu terlewati',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: _TransactionAction.delete,
+                          enabled: canModify,
+                          child: Text(
+                            canModify
+                                ? 'Hapus transaksi'
+                                : 'Batas 1 minggu terlewati',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ]),
             ),
           ),
@@ -194,6 +370,8 @@ class _TransactionCard extends StatelessWidget {
     );
   }
 }
+
+enum _TransactionAction { edit, delete }
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState(

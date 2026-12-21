@@ -20,6 +20,7 @@ class InventoryProvider extends ChangeNotifier {
   int _lowStockThreshold = DBHelper.defaultLowStockThreshold;
 
   bool get isLoading => _isLoading;
+  List<Product> get allProducts => _products;
 
   List<Product> get products {
     if (_searchQuery.isEmpty) return _products;

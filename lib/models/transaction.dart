@@ -66,6 +66,8 @@ class TransactionItem {
 }
 
 class SaleTransaction {
+  static const modificationWindow = Duration(days: 7);
+
   final String id;
   final DateTime date;
   double total;
@@ -87,6 +89,14 @@ class SaleTransaction {
     this.platformFee = 0,
     required this.items,
   });
+
+  bool canModifyAt(DateTime now) => isWithinModificationWindow(date, now);
+
+  static bool isWithinModificationWindow(
+      DateTime transactionDate, DateTime now) {
+    final elapsed = now.difference(transactionDate);
+    return !elapsed.isNegative && elapsed <= modificationWindow;
+  }
 
   double get netTotal => total - platformFee;
   double? get costTotal {

@@ -2,12 +2,12 @@
 
 Aplikasi Point of Sale (POS) dengan modul-modul utama:
 
-- **Inventory** — tambah, edit, hapus, dan cari produk; SKU produk baru dibuat otomatis; kategori dikelola melalui master kategori; foto produk dapat disimpan; nama dan harga dapat dibaca dari foto price list.
-- **Penjualan** — keranjang, pembayaran tunai, serta penjualan melalui Gojek, Shopee, atau Grab dengan perhitungan komisi.
+- **Inventory** — tambah, edit, hapus, dan cari produk; SKU produk baru dibuat otomatis; scan barcode untuk mencari produk; cetak label barcode Code 128 untuk produk fisik; kategori dikelola melalui master kategori; foto produk dapat disimpan; nama dan harga dapat dibaca dari foto price list.
+- **Penjualan** — cari produk dengan kamera pemindai barcode atau kata kunci, keranjang, pembayaran tunai, serta penjualan melalui Gojek, Shopee, atau Grab dengan perhitungan komisi.
 - **Pemesanan terjadwal** — simpan pesanan dengan jadwal, data pengiriman, dan rekening pembayaran. Saat ditandai selesai, pesanan menjadi transaksi penjualan dan stok berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, jumlah produk dan stok, serta peringatan stok menipis.
-- **Riwayat transaksi** — telusuri transaksi dan rincian item; cetak struk atau bagikan rincian transaksi sebagai PDF.
-- **Laporan penjualan** — filter periode, grafik, produk terlaris, target penjualan, omzet, komisi, pendapatan bersih, dan estimasi laba/margin; laporan dapat diekspor ke PDF.
+- **Riwayat transaksi** — telusuri transaksi dan rincian item; ubah tanggal atau hapus transaksi dalam 1 minggu dari tanggal transaksi (stok dikembalikan saat transaksi dihapus); cetak struk atau bagikan rincian transaksi sebagai PDF.
+- **Laporan penjualan** — filter periode, grafik batang/area/garis/bulat dengan animasi, produk terlaris, target penjualan, omzet, komisi, pendapatan bersih, dan estimasi laba/margin; laporan dapat diekspor ke PDF.
 - **Akun pengguna** — login admin dan kasir; admin dapat mengelola akun kasir.
 
 Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi tetap berfungsi tanpa koneksi internet/backend.
@@ -18,6 +18,7 @@ Data disimpan secara lokal menggunakan **SQLite** (`sqflite`), sehingga aplikasi
 - **Komisi marketplace** — atur tarif default untuk Gojek, Shopee, dan Grab. Tarif transaksi dapat disesuaikan saat checkout dan disimpan bersama transaksi.
 - **Pengingat pesanan** — aplikasi memberi pengingat sekitar enam jam sebelum jatuh tempo saat aplikasi berjalan.
 - **Printer termal Bluetooth** — hubungkan printer yang sudah dipasangkan ke perangkat, atur lebar kertas, dan cetak struk tes. Tersedia format struk pelanggan dan rincian internal kasir.
+- **Label barcode** — cetak label nama produk, barcode Code 128 dari SKU, dan harga melalui printer termal Bluetooth ESC/POS yang sudah terhubung. Label dapat dipotong dan ditempel pada produk fisik.
 - **Pengaturan struk** — ubah header dan ucapan terima kasih pada struk.
 - **Google Sheets opsional** — konektor menggunakan URL Web App Google Apps Script, mendukung uji koneksi, impor produk, sinkronisasi data, dan status sinkronisasi. Sinkronisasi otomatis transaksi terjadwal pukul 13.00 dan 17.00 tersedia di Android. Konektor ini memerlukan koneksi internet; penyimpanan SQLite lokal tetap digunakan.
 - **Tampilan aplikasi** — pilih warna latar dan atur ukuran teks.
@@ -73,6 +74,7 @@ lib/
 │   ├── auth_provider.dart      # Sesi dan autentikasi pengguna
 │   └── sync_provider.dart      # Sinkronisasi Google Sheets
 ├── screens/
+│   ├── barcode_scanner_screen.dart # Pemindaian barcode produk dengan kamera
 │   ├── home_screen.dart
 │   ├── dashboard_screen.dart
 │   ├── sales_report_screen.dart
@@ -115,12 +117,12 @@ lib/
 - `intl` — format Rupiah & tanggal
 - `uuid` — generate ID unik untuk produk & transaksi
 - `google_mlkit_text_recognition` + `image_picker` — membaca price list dari foto di Android/iOS
-- `printing` + `print_bluetooth_thermal` — ekspor PDF dan pencetakan struk
+- `mobile_scanner` — pemindaian barcode produk menggunakan kamera
+- `printing` + `print_bluetooth_thermal` + `esc_pos_utils_plus` — ekspor PDF, cetak struk, dan label barcode
 - `workmanager` — sinkronisasi Google Sheets dan backup otomatis terjadwal di Android
 
 ## Pengembangan Selanjutnya (Saran)
 
-- Barcode scanner untuk pencarian produk lebih cepat
 - Pencatatan pemasok dan pembelian stok
 - Dukungan beberapa cabang/lokasi inventory
 - Integrasi backend/API selain konektor Google Sheets

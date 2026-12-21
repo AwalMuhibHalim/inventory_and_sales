@@ -66,8 +66,11 @@ class TransactionItem {
 }
 
 class SaleTransaction {
+  static const modificationWindow = Duration(days: 7);
+
   final String id;
   final DateTime date;
+  final DateTime createdAt;
   double total;
   final double amountPaid;
   double changeDue;
@@ -79,6 +82,7 @@ class SaleTransaction {
   SaleTransaction({
     required this.id,
     required this.date,
+    DateTime? createdAt,
     required this.total,
     this.amountPaid = 0,
     this.changeDue = 0,
@@ -86,7 +90,15 @@ class SaleTransaction {
     this.commissionRate = 0,
     this.platformFee = 0,
     required this.items,
-  });
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  bool canModifyAt(DateTime now) =>
+      isWithinModificationWindow(date, now);
+
+  static bool isWithinModificationWindow(DateTime transactionDate, DateTime now) {
+    final elapsed = now.difference(transactionDate);
+    return !elapsed.isNegative && elapsed <= modificationWindow;
+  }
 
   double get netTotal => total - platformFee;
   double? get costTotal {
@@ -111,6 +123,7 @@ class SaleTransaction {
     return {
       'id': id,
       'date': date.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
       'total': total,
       'amount_paid': amountPaid,
       'change_due': changeDue,
@@ -127,6 +140,9 @@ class SaleTransaction {
     return SaleTransaction(
       id: map['id'] as String,
       date: DateTime.parse(map['date'] as String),
+      createdAt: DateTime.parse(
+        map['created_at'] as String? ?? map['date'] as String,
+      ),
       total: (map['total'] as num).toDouble(),
       amountPaid: (map['amount_paid'] as num?)?.toDouble() ?? 0,
       changeDue: (map['change_due'] as num?)?.toDouble() ?? 0,

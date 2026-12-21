@@ -4,12 +4,47 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../models/product.dart';
 import '../providers/inventory_provider.dart';
+import '../services/thermal_printer_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/product_image_carousel.dart';
+import 'barcode_scanner_screen.dart';
 import 'product_form_screen.dart';
 
-class InventoryScreen extends StatelessWidget {
+class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
+
+  @override
+  State<InventoryScreen> createState() => _InventoryScreenState();
+}
+
+class _InventoryScreenState extends State<InventoryScreen> {
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scanBarcode() async {
+    final barcode = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()),
+    );
+    final sku = barcode?.trim();
+    if (sku == null || sku.isEmpty || !mounted) return;
+
+    _searchController.text = sku;
+    final inventory = context.read<InventoryProvider>();
+    inventory.setSearchQuery(sku);
+    final found = inventory.allProducts.any(
+      (product) => product.sku.toLowerCase() == sku.toLowerCase(),
+    );
+    if (!found) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Produk dengan barcode "$sku" tidak ditemukan')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -22,9 +57,15 @@ class InventoryScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
+              controller: _searchController,
               decoration: InputDecoration(
                 hintText: 'Cari produk / SKU / kategori...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: 'Scan barcode produk',
+                  onPressed: _scanBarcode,
+                  icon: const Icon(Icons.qr_code_scanner),
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -75,6 +116,26 @@ class _ProductTile extends StatelessWidget {
     required this.lowStockThreshold,
   });
 
+  Future<void> _printBarcodeLabel(
+    BuildContext context,
+    Product product,
+  ) async {
+    try {
+      await ThermalPrinterService.printProductBarcode(product);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Label barcode dikirim ke printer')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Label barcode gagal dicetak: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final lowStock = product.stock <= lowStockThreshold;
@@ -109,23 +170,34 @@ class _ProductTile extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  formatCurrency(product.price),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      formatCurrency(product.price),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      'Stok: ${product.stock}',
+                      style: TextStyle(
+                        color: lowStock
+                            ? Theme.of(context).colorScheme.error
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontWeight:
+                            lowStock ? FontWeight.bold : FontWeight.normal,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  'Stok: ${product.stock}',
-                  style: TextStyle(
-                    color: lowStock
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: lowStock ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12,
-                  ),
+                IconButton(
+                  tooltip: 'Cetak label barcode',
+                  onPressed: () => _printBarcodeLabel(context, product),
+                  icon: const Icon(Icons.qr_code_2),
                 ),
               ],
             ),

@@ -8,7 +8,7 @@ import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 
 class DBHelper {
-  static const databaseVersion = 9;
+  static const databaseVersion = 10;
   static const defaultLowStockThreshold = 5;
   static const maxLowStockThreshold = 9999;
 
@@ -48,6 +48,7 @@ class DBHelper {
           CREATE TABLE transactions (
             id TEXT PRIMARY KEY,
             date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
             total REAL NOT NULL,
             amount_paid REAL NOT NULL DEFAULT 0,
             change_due REAL NOT NULL DEFAULT 0,
@@ -237,6 +238,12 @@ class DBHelper {
             )
           ''');
         }
+        if (oldVersion < 10) {
+          await db
+              .execute('ALTER TABLE transactions ADD COLUMN created_at TEXT');
+          await db.execute(
+              'UPDATE transactions SET created_at = date WHERE created_at IS NULL');
+        }
       },
     );
   }
@@ -378,6 +385,102 @@ class DBHelper {
       result.add(SaleTransaction.fromMap(txMap, items));
     }
     return result;
+  }
+
+  Future<void> updateTransactionDate(String id, DateTime date) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        columns: ['date'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Transaksi tidak ditemukan');
+
+      final dateValue = rows.first['date'] as String?;
+      final transactionDate =
+          dateValue == null ? null : DateTime.tryParse(dateValue);
+      final now = DateTime.now();
+      if (transactionDate == null ||
+          !SaleTransaction.isWithinModificationWindow(transactionDate, now)) {
+        throw StateError(
+          'Transaksi hanya dapat diedit maksimal 1 minggu dari tanggal transaksi',
+        );
+      }
+      if (date.isAfter(now)) {
+        throw ArgumentError('Tanggal transaksi tidak boleh di masa depan');
+      }
+
+      final changed = await txn.update(
+        'transactions',
+        {'date': date.toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (changed != 1) throw StateError('Tanggal transaksi gagal diperbarui');
+    });
+  }
+
+  Future<void> deleteTransaction(String id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'transactions',
+        columns: ['date'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Transaksi tidak ditemukan');
+      final dateValue = rows.first['date'] as String?;
+      final transactionDate =
+          dateValue == null ? null : DateTime.tryParse(dateValue);
+      if (transactionDate == null ||
+          !SaleTransaction.isWithinModificationWindow(
+            transactionDate,
+            DateTime.now(),
+          )) {
+        throw StateError(
+          'Transaksi hanya dapat dihapus maksimal 1 minggu dari tanggal transaksi',
+        );
+      }
+
+      final items = await txn.query(
+        'transaction_items',
+        columns: ['product_id', 'qty'],
+        where: 'transaction_id = ?',
+        whereArgs: [id],
+      );
+      final restoredStock = <String, int>{};
+      for (final item in items) {
+        final productId = item['product_id'] as String;
+        restoredStock.update(
+          productId,
+          (quantity) => quantity + (item['qty'] as int),
+          ifAbsent: () => item['qty'] as int,
+        );
+      }
+      for (final entry in restoredStock.entries) {
+        await txn.rawUpdate(
+          'UPDATE products SET stock = stock + ? WHERE id = ?',
+          [entry.value, entry.key],
+        );
+      }
+
+      await txn.delete(
+        'transaction_items',
+        where: 'transaction_id = ?',
+        whereArgs: [id],
+      );
+      final deleted = await txn.delete(
+        'transactions',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (deleted != 1) throw StateError('Transaksi gagal dihapus');
+    });
   }
 
   // ---------------- SCHEDULED ORDERS ----------------

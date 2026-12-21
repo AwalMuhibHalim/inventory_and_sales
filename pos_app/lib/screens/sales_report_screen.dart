@@ -11,6 +11,17 @@ import '../utils/formatters.dart';
 
 enum SalesPeriod { last7Days, last30Days, thisMonth, thisYear, custom }
 
+enum SalesChartType {
+  bar('Batang'),
+  area('Area'),
+  line('Garis'),
+  pie('Bulat');
+
+  const SalesChartType(this.label);
+
+  final String label;
+}
+
 class SalesReportScreen extends StatefulWidget {
   const SalesReportScreen({super.key});
 
@@ -26,6 +37,7 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
   DateTime? _customStart;
   DateTime? _customEnd;
   String _transactionQuery = '';
+  SalesChartType _chartType = SalesChartType.bar;
   double _monthlyTarget = 10000000;
   bool _isExporting = false;
 
@@ -422,10 +434,52 @@ class _SalesReportScreenState extends State<SalesReportScreen> {
                       children: [
                         Text('Tren penjualan • $_periodLabel',
                             style: Theme.of(context).textTheme.titleMedium),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Jenis grafik',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: SalesChartType.values
+                              .map(
+                                (type) => ChoiceChip(
+                                  label: Text(type.label),
+                                  selected: _chartType == type,
+                                  onSelected: (selected) {
+                                    if (selected) {
+                                      setState(() => _chartType = type);
+                                    }
+                                  },
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        const SizedBox(height: 12),
                         SizedBox(
-                            height: 220,
-                            child: _SalesBarChart(buckets: buckets)),
+                          height: _chartType == SalesChartType.pie ? 250 : 220,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 450),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                              opacity: animation,
+                              child: ScaleTransition(
+                                scale: Tween<double>(begin: 0.96, end: 1)
+                                    .animate(animation),
+                                child: child,
+                              ),
+                            ),
+                            child: _SalesChart(
+                              key: ValueKey(_chartType),
+                              buckets: buckets,
+                              type: _chartType,
+                            ),
+                          ),
+                        ),
                       ]),
                 )),
                 const SizedBox(height: 12),
@@ -652,9 +706,15 @@ class _MetricCard extends StatelessWidget {
       );
 }
 
-class _SalesBarChart extends StatelessWidget {
+class _SalesChart extends StatelessWidget {
   final List<_SalesBucket> buckets;
-  const _SalesBarChart({required this.buckets});
+  final SalesChartType type;
+
+  const _SalesChart({
+    super.key,
+    required this.buckets,
+    required this.type,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -662,50 +722,242 @@ class _SalesBarChart extends StatelessWidget {
         0, (value, bucket) => math.max(value, bucket.value).toDouble());
     final maxY = maxValue == 0 ? 100.0 : maxValue * 1.2;
     final labelEvery = (buckets.length / 6).ceil().clamp(1, buckets.length);
-    return BarChart(BarChartData(
-      maxY: maxY,
-      barGroups: List.generate(
-          buckets.length,
-          (index) => BarChartGroupData(x: index, barRods: [
+    final theme = Theme.of(context);
+    final titles = _titles(context, buckets, labelEvery);
+
+    if (type == SalesChartType.bar) {
+      return BarChart(
+        BarChartData(
+          maxY: maxY,
+          barGroups: List.generate(
+            buckets.length,
+            (index) => BarChartGroupData(
+              x: index,
+              barRods: [
                 BarChartRodData(
-                    toY: buckets[index].value,
-                    color: Theme.of(context).colorScheme.primary,
-                    width: buckets.length > 20 ? 5 : 12,
-                    borderRadius: BorderRadius.circular(3))
-              ])),
-      gridData: const FlGridData(show: true, drawVerticalLine: false),
-      borderData: FlBorderData(show: false),
-      titlesData: FlTitlesData(
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles:
-            const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 48,
-                getTitlesWidget: (value, meta) => SideTitleWidget(
-                    meta: meta,
-                    child: Text(_compactCurrency(value),
-                        style: const TextStyle(fontSize: 9))))),
-        bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 30,
-                getTitlesWidget: (value, meta) {
-                  final index = value.toInt();
-                  if (index < 0 ||
-                      index >= buckets.length ||
-                      (index % labelEvery != 0 &&
-                          index != buckets.length - 1)) {
-                    return const SizedBox.shrink();
-                  }
-                  return SideTitleWidget(
-                      meta: meta,
-                      child: Text(buckets[index].label,
-                          style: const TextStyle(fontSize: 9)));
-                })),
+                  toY: buckets[index].value,
+                  color: theme.colorScheme.primary,
+                  width: buckets.length > 20 ? 5 : 12,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ],
+            ),
+          ),
+          gridData: const FlGridData(show: true, drawVerticalLine: false),
+          borderData: FlBorderData(show: false),
+          titlesData: titles,
+        ),
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+
+    if (type == SalesChartType.line || type == SalesChartType.area) {
+      return LineChart(
+        LineChartData(
+          minY: 0,
+          maxY: maxY,
+          lineBarsData: [
+            LineChartBarData(
+              spots: List.generate(
+                buckets.length,
+                (index) => FlSpot(index.toDouble(), buckets[index].value),
+              ),
+              isCurved: true,
+              color: theme.colorScheme.primary,
+              barWidth: 3,
+              dotData: FlDotData(show: buckets.length <= 31),
+              belowBarData: BarAreaData(
+                show: type == SalesChartType.area,
+                color: theme.colorScheme.primary.withValues(alpha: 0.16),
+              ),
+            ),
+          ],
+          gridData: const FlGridData(show: true, drawVerticalLine: false),
+          borderData: FlBorderData(show: false),
+          titlesData: titles,
+        ),
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+
+    return _buildPieChart(context);
+  }
+
+  Widget _buildPieChart(BuildContext context) {
+    final visibleBuckets =
+        buckets.indexed.where((entry) => entry.$2.value > 0).toList();
+    if (visibleBuckets.isEmpty) {
+      return const Center(child: Text('Belum ada penjualan pada periode ini'));
+    }
+
+    const colors = [
+      Color(0xFF176B58),
+      Color(0xFF2C6FB2),
+      Color(0xFFAB453B),
+      Color(0xFF7450A3),
+      Color(0xFF8A6510),
+      Color(0xFF1F7278),
+      Color(0xFFB24C1E),
+      Color(0xFF486A27),
+    ];
+    final total =
+        visibleBuckets.fold<double>(0, (sum, entry) => sum + entry.$2.value);
+    final theme = Theme.of(context);
+    Color bucketColor(int index) => colors[index % colors.length];
+
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              PieChart(
+                PieChartData(
+                  centerSpaceRadius: 38,
+                  sectionsSpace: 2,
+                  sections: visibleBuckets.map((entry) {
+                    final share = entry.$2.value / total;
+                    return PieChartSectionData(
+                      value: entry.$2.value,
+                      color: bucketColor(entry.$1),
+                      radius: 74,
+                      title: share >= 0.08 ? '${(share * 100).round()}%' : '',
+                      titleStyle: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                duration: const Duration(milliseconds: 650),
+                curve: Curves.easeInOutCubic,
+              ),
+              IgnorePointer(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Total',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      _compactCurrency(total),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 2,
+          child: ListView.builder(
+            itemCount: visibleBuckets.length,
+            itemBuilder: (context, index) {
+              final entry = visibleBuckets[index];
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: bucketColor(entry.$1),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.$2.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                          Text(
+                            formatCurrency(entry.$2.value),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  FlTitlesData _titles(
+    BuildContext context,
+    List<_SalesBucket> buckets,
+    int labelEvery,
+  ) {
+    final labelColor = Theme.of(context).colorScheme.onSurface;
+    final labelStyle = TextStyle(
+      color: labelColor,
+      fontSize: 10,
+      fontWeight: FontWeight.w500,
+    );
+
+    return FlTitlesData(
+      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      leftTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 52,
+          getTitlesWidget: (value, meta) => SideTitleWidget(
+            meta: meta,
+            child: Text(_compactCurrency(value), style: labelStyle),
+          ),
+        ),
       ),
-    ));
+      bottomTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 30,
+          getTitlesWidget: (value, meta) {
+            final index = value.toInt();
+            if (index < 0 ||
+                index >= buckets.length ||
+                (index % labelEvery != 0 && index != buckets.length - 1)) {
+              return const SizedBox.shrink();
+            }
+            return SideTitleWidget(
+              meta: meta,
+              child: Text(buckets[index].label, style: labelStyle),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   static String _compactCurrency(double value) => value >= 1000000

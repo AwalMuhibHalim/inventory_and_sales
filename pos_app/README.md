@@ -6,8 +6,8 @@ Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 - **Penjualan** — checkout toko atau pencatatan manual Gojek, Shopee, dan Grab; stok otomatis berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
 - **Tampilan & peringatan stok** — ukuran teks aplikasi fleksibel dan ambang stok menipis dapat diatur per perangkat.
-- **Riwayat Transaksi** — daftar transaksi beserta saluran, omzet, komisi, pendapatan bersih, dan estimasi laba/margin.
-- **Laporan Penjualan** — ringkasan dan grafik dengan filter periode/tanggal serta pencarian transaksi/produk. Ekspor PDF mengikuti filter dan menyertakan omzet, komisi, pendapatan bersih, HPP, laba, dan margin.
+- **Riwayat Transaksi** — daftar transaksi beserta saluran, omzet, komisi, pendapatan bersih, dan estimasi laba/margin. Edit tanggal dan penghapusan transaksi hanya tersedia maksimal 1 minggu dari tanggal transaksi; penghapusan mengembalikan stok item.
+- **Laporan Penjualan** — ringkasan dan grafik dengan filter periode/tanggal serta pencarian transaksi/produk. Grafik dapat ditampilkan sebagai batang, area, garis, atau bulat dengan animasi transisi dan label berkontras tinggi. Ekspor PDF mengikuti filter dan menyertakan omzet, komisi, pendapatan bersih, HPP, laba, dan margin.
 - **Cetak struk** — struk pelanggan hanya memuat produk, harga jual, dan total; rincian internal kasir dipilih terpisah dan memuat omzet, komisi, HPP, laba, serta margin.
 - **Backup & Restore** — bagikan backup lengkap melalui menu berbagi perangkat dan pulihkan di perangkat lain.
 
