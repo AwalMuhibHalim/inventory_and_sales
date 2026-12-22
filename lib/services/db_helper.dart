@@ -3,12 +3,13 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/google_sheets_settings.dart';
 import '../models/bank_account.dart';
+import '../models/discount_promo.dart';
 import '../models/product.dart';
 import '../models/scheduled_order.dart';
 import '../models/transaction.dart';
 
 class DBHelper {
-  static const databaseVersion = 10;
+  static const databaseVersion = 12;
   static const defaultLowStockThreshold = 5;
   static const maxLowStockThreshold = 9999;
 
@@ -58,7 +59,10 @@ class DBHelper {
             change_due REAL NOT NULL DEFAULT 0,
             sales_channel TEXT NOT NULL DEFAULT 'store',
             commission_rate REAL NOT NULL DEFAULT 0,
-            platform_fee REAL NOT NULL DEFAULT 0
+            platform_fee REAL NOT NULL DEFAULT 0,
+            discount_amount REAL NOT NULL DEFAULT 0,
+            promo_id TEXT,
+            promo_name TEXT
           )
         ''');
 
@@ -71,6 +75,9 @@ class DBHelper {
             price REAL NOT NULL,
             cost_price REAL,
             qty INTEGER NOT NULL,
+            discount_amount REAL NOT NULL DEFAULT 0,
+            promo_id TEXT,
+            promo_name TEXT,
             FOREIGN KEY (transaction_id) REFERENCES transactions (id)
           )
         ''');
@@ -102,6 +109,10 @@ class DBHelper {
             total REAL NOT NULL,
             sales_channel TEXT NOT NULL DEFAULT 'store',
             commission_rate REAL NOT NULL DEFAULT 0,
+            discount_amount REAL NOT NULL DEFAULT 0,
+            transaction_discount REAL NOT NULL DEFAULT 0,
+            promo_id TEXT,
+            promo_name TEXT,
             reminder_sent INTEGER NOT NULL DEFAULT 0,
             items_json TEXT NOT NULL
           )
@@ -112,6 +123,18 @@ class DBHelper {
             bank_name TEXT NOT NULL,
             account_holder TEXT NOT NULL,
             account_number TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE discount_promos (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            scope TEXT NOT NULL CHECK(scope IN ('item', 'transaction')),
+            type TEXT NOT NULL CHECK(type IN ('percentage', 'nominal')),
+            value REAL NOT NULL,
+            starts_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1
           )
         ''');
       },
@@ -254,6 +277,41 @@ class DBHelper {
             FROM products
             WHERE TRIM(category) <> ''
           ''');
+        }
+        if (oldVersion < 11) {
+          await db.execute(
+              'ALTER TABLE transactions ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE transactions ADD COLUMN promo_id TEXT');
+          await db
+              .execute('ALTER TABLE transactions ADD COLUMN promo_name TEXT');
+          await db.execute(
+              'ALTER TABLE transaction_items ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE transaction_items ADD COLUMN promo_id TEXT');
+          await db.execute(
+              'ALTER TABLE transaction_items ADD COLUMN promo_name TEXT');
+          await db.execute('''
+            CREATE TABLE discount_promos (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              scope TEXT NOT NULL CHECK(scope IN ('item', 'transaction')),
+              type TEXT NOT NULL CHECK(type IN ('percentage', 'nominal')),
+              value REAL NOT NULL,
+              starts_at TEXT NOT NULL,
+              ends_at TEXT NOT NULL,
+              is_active INTEGER NOT NULL DEFAULT 1
+            )
+          ''');
+        }
+        if (oldVersion < 12) {
+          await db.execute(
+              'ALTER TABLE scheduled_orders ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE scheduled_orders ADD COLUMN transaction_discount REAL NOT NULL DEFAULT 0');
+          await db
+              .execute('ALTER TABLE scheduled_orders ADD COLUMN promo_id TEXT');
+          await db.execute(
+              'ALTER TABLE scheduled_orders ADD COLUMN promo_name TEXT');
         }
       },
     );
@@ -423,7 +481,13 @@ class DBHelper {
 
     final db = await database;
     await db.transaction((txn) async {
+      DiscountPromo? transactionPromo;
+      if (transaction.promoId != null) {
+        transactionPromo = await _getApplicablePromo(
+            txn, transaction.promoId!, DiscountPromoScope.transaction);
+      }
       await txn.insert('transactions', transaction.toMap());
+      var itemsDiscount = 0.0;
       for (final item in transaction.items) {
         final rows = await txn.query('products',
             where: 'id = ?', whereArgs: [item.productId], limit: 1);
@@ -445,6 +509,20 @@ class DBHelper {
                 transaction.commissionRate,
               )
             : current.price;
+        if (item.promoId != null) {
+          final promo = await _getApplicablePromo(
+              txn, item.promoId!, DiscountPromoScope.item);
+          item.promoName = promo.name;
+          item.discountAmount = promo.discountFor(item.price) * item.qty;
+        } else {
+          item.promoName = null;
+          item.discountAmount = 0;
+        }
+        if (item.discountAmount < 0 ||
+            item.discountAmount > item.price * item.qty) {
+          throw StateError('Diskon item ${item.productName} tidak valid');
+        }
+        itemsDiscount += item.discountAmount;
         item.costPrice = current.costPrice;
         item.productName = current.name;
         await txn.insert('transaction_items', item.toMap(transaction.id));
@@ -456,8 +534,13 @@ class DBHelper {
               'Stok ${current.name} berubah. Muat ulang keranjang.');
         }
       }
-      final total =
+      final itemSubtotal =
           transaction.items.fold<double>(0, (sum, item) => sum + item.subtotal);
+      final transactionDiscount =
+          transactionPromo?.discountFor(itemSubtotal) ?? 0;
+      transaction.promoName = transactionPromo?.name;
+      transaction.discountAmount = itemsDiscount + transactionDiscount;
+      final total = itemSubtotal - transactionDiscount;
       if (!total.isFinite) throw StateError('Total transaksi tidak valid');
       if (transaction.amountPaid < total) {
         throw StateError('Pembayaran kurang dari total transaksi');
@@ -478,6 +561,60 @@ class DBHelper {
       await txn.update('transactions', transaction.toMap(),
           where: 'id = ?', whereArgs: [transaction.id]);
     });
+  }
+
+  Future<DiscountPromo> _getApplicablePromo(
+    DatabaseExecutor executor,
+    String id,
+    DiscountPromoScope scope,
+  ) async {
+    final rows = await executor.query(
+      'discount_promos',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) throw StateError('Promo yang dipilih tidak ditemukan');
+    final promo = DiscountPromo.fromMap(Map<String, Object?>.from(rows.first));
+    if (promo.scope != scope || !promo.isAvailableAt(DateTime.now())) {
+      throw StateError('Promo ${promo.name} sudah tidak berlaku');
+    }
+    return promo;
+  }
+
+  Future<List<DiscountPromo>> getDiscountPromos(
+      {bool activeOnly = false}) async {
+    final db = await database;
+    final rows = await db.query(
+      'discount_promos',
+      where: activeOnly ? 'is_active = 1' : null,
+      orderBy: 'starts_at DESC, name COLLATE NOCASE ASC',
+    );
+    return rows
+        .map((row) => DiscountPromo.fromMap(Map<String, Object?>.from(row)))
+        .toList();
+  }
+
+  Future<void> saveDiscountPromo(DiscountPromo promo) async {
+    final name = promo.name.trim();
+    if (name.isEmpty ||
+        !promo.value.isFinite ||
+        promo.value <= 0 ||
+        (promo.type == DiscountPromoType.percentage && promo.value > 100) ||
+        !promo.endsAt.isAfter(promo.startsAt)) {
+      throw ArgumentError('Data promo tidak valid');
+    }
+    final db = await database;
+    await db.insert(
+      'discount_promos',
+      {...promo.toMap(), 'name': name},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteDiscountPromo(String id) async {
+    final db = await database;
+    await db.delete('discount_promos', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<SaleTransaction>> getTransactions() async {
@@ -760,14 +897,23 @@ class DBHelper {
             price: orderItem.price,
             costPrice: product.costPrice,
             qty: orderItem.qty,
+            discountAmount: orderItem.discountAmount,
+            promoId: orderItem.promoId,
+            promoName: orderItem.promoName,
           ),
         );
       }
 
-      final total = transactionItems.fold<double>(
+      final itemSubtotal = transactionItems.fold<double>(
         0,
         (sum, item) => sum + item.subtotal,
       );
+      if (!order.transactionDiscount.isFinite ||
+          order.transactionDiscount < 0 ||
+          order.transactionDiscount > itemSubtotal) {
+        throw StateError('Diskon pesanan tidak valid');
+      }
+      final total = itemSubtotal - order.transactionDiscount;
       if (!total.isFinite || (total - order.total).abs() > 0.01) {
         throw StateError('Total rincian pesanan tidak sesuai');
       }
@@ -779,6 +925,9 @@ class DBHelper {
         amountPaid: order.grandTotal,
         salesChannel: salesChannel,
         commissionRate: order.commissionRate,
+        discountAmount: order.discountAmount,
+        promoId: order.promoId,
+        promoName: order.promoName,
         platformFee: salesChannel.isPlatform
             ? (order.total * order.commissionRate / 100).roundToDouble()
             : 0,
@@ -900,6 +1049,7 @@ class DBHelper {
         'app_settings': await txn.query('app_settings'),
         'scheduled_orders': await txn.query('scheduled_orders'),
         'bank_accounts': await txn.query('bank_accounts'),
+        'discount_promos': await txn.query('discount_promos'),
       };
     });
   }
@@ -917,6 +1067,7 @@ class DBHelper {
       await txn.delete('app_settings');
       await txn.delete('scheduled_orders');
       await txn.delete('bank_accounts');
+      await txn.delete('discount_promos');
 
       final batch = txn.batch();
       for (final table in const [
@@ -928,6 +1079,7 @@ class DBHelper {
         'app_settings',
         'scheduled_orders',
         'bank_accounts',
+        'discount_promos',
       ]) {
         for (final row in data[table]!) {
           batch.insert(table, row);

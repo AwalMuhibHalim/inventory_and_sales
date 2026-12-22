@@ -18,6 +18,16 @@ class ReceiptFormatter {
   }) {
     if (mode == ReceiptPrintMode.customer) {
       return [
+        if (transaction.discountAmount > 0)
+          ReceiptSummaryLine(
+            'Subtotal',
+            formatCurrency(transaction.total + transaction.discountAmount),
+          ),
+        if (transaction.discountAmount > 0)
+          ReceiptSummaryLine(
+            'Diskon',
+            '-${formatCurrency(transaction.discountAmount)}',
+          ),
         ReceiptSummaryLine('TOTAL', formatCurrency(transaction.total),
             bold: true),
         if (!transaction.salesChannel.isPlatform) ...[
@@ -29,7 +39,18 @@ class ReceiptFormatter {
 
     return [
       ReceiptSummaryLine('Saluran', transaction.salesChannel.label),
-      ReceiptSummaryLine('Omzet', formatCurrency(transaction.total), bold: true),
+      if (transaction.discountAmount > 0)
+        ReceiptSummaryLine(
+          'Subtotal',
+          formatCurrency(transaction.total + transaction.discountAmount),
+        ),
+      if (transaction.discountAmount > 0)
+        ReceiptSummaryLine(
+          'Diskon',
+          '-${formatCurrency(transaction.discountAmount)}',
+        ),
+      ReceiptSummaryLine('Omzet', formatCurrency(transaction.total),
+          bold: true),
       if (transaction.salesChannel.isPlatform) ...[
         ReceiptSummaryLine(
           'Komisi',

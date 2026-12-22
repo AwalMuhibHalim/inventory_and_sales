@@ -13,9 +13,10 @@ import 'history_screen.dart';
 import 'inventory_screen.dart';
 import 'sales_screen.dart';
 import 'sales_report_screen.dart';
+import 'discount_promos_screen.dart';
 import 'user_management_screen.dart';
 
-enum _AppearanceOption { backgroundColor, fontSize }
+enum _AppearanceOption { backgroundColor, fontSize, discountPromos }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -458,10 +459,28 @@ class _HomeScreenState extends State<HomeScreen> {
                             _chooseBackgroundColor();
                           case _AppearanceOption.fontSize:
                             _chooseFontScale();
+                          case _AppearanceOption.discountPromos:
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const DiscountPromosScreen(),
+                              ),
+                            );
                         }
                       },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
+                      itemBuilder: (context) => [
+                        if (user.isAdmin)
+                          const PopupMenuItem(
+                            value: _AppearanceOption.discountPromos,
+                            child: Row(
+                              children: [
+                                Icon(Icons.discount_outlined),
+                                SizedBox(width: 12),
+                                Text('Master diskon & promo'),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
                           value: _AppearanceOption.backgroundColor,
                           child: Row(
                             children: [
@@ -471,7 +490,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                         ),
-                        PopupMenuItem(
+                        const PopupMenuItem(
                           value: _AppearanceOption.fontSize,
                           child: Row(
                             children: [

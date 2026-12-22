@@ -71,7 +71,13 @@ class TransactionDetailScreen extends StatelessWidget {
                       ),
                 ),
                 const SizedBox(height: 12),
-                _paymentLine('Omzet', transaction.total),
+                _paymentLine(
+                  'Subtotal sebelum diskon',
+                  transaction.total + transaction.discountAmount,
+                ),
+                if (transaction.discountAmount > 0)
+                  _paymentLine('Diskon', transaction.discountAmount),
+                _paymentLine('Total transaksi', transaction.total),
                 _paymentLine('Komisi platform', transaction.platformFee),
                 _paymentLine('Pendapatan bersih', transaction.netTotal),
                 if (transaction.costTotal != null)
@@ -107,7 +113,17 @@ class TransactionDetailScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           flex: 3,
-                          child: Text(item.productName),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.productName),
+                              if (item.discountAmount > 0)
+                                Text(
+                                  'Diskon ${item.promoName ?? ''}: -${formatCurrency(item.discountAmount)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
                         ),
                         Expanded(
                           flex: 1,
@@ -133,7 +149,7 @@ class TransactionDetailScreen extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'Total omzet',
+                      'Total transaksi',
                       style:
                           TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),

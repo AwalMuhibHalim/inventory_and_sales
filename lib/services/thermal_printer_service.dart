@@ -141,6 +141,13 @@ class ThermalPrinterService {
             width: 5,
             styles: const PosStyles(align: PosAlign.right)),
       ]));
+      if (item.discountAmount > 0) {
+        bytes.addAll(generator.text(
+          'Diskon ${item.promoName ?? ''}: -${formatCurrency(item.discountAmount)}',
+          styles: const PosStyles(fontType: PosFontType.fontB),
+          maxCharsPerLine: paper == 80 ? 48 : 32,
+        ));
+      }
     }
     bytes.addAll([
       ...generator.text(rule),

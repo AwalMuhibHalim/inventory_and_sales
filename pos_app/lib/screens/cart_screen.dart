@@ -4,6 +4,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/scheduled_order.dart';
+import '../models/discount_promo.dart';
 import '../models/transaction.dart';
 import '../providers/cart_provider.dart';
 import '../providers/inventory_provider.dart';
@@ -30,11 +31,15 @@ class _CartScreenState extends State<CartScreen> {
   bool _ratesLoading = true;
   String? _ratesError;
   bool _initialized = false;
+  List<DiscountPromo> _availablePromos = [];
+  bool _promosLoading = true;
+  String? _promosError;
 
   @override
   void initState() {
     super.initState();
     _loadPlatformRates();
+    _loadPromos();
   }
 
   @override
@@ -61,6 +66,102 @@ class _CartScreenState extends State<CartScreen> {
       if (mounted) setState(() => _ratesError = error.toString());
     } finally {
       if (mounted) setState(() => _ratesLoading = false);
+    }
+
+    Future<void> _loadPromos() async {
+      try {
+        final now = DateTime.now();
+        final promos =
+            (await DBHelper.instance.getDiscountPromos(activeOnly: true))
+                .where((promo) => promo.isAvailableAt(now))
+                .toList();
+        if (!mounted) return;
+        final cart = context.read<CartProvider>();
+        final availableIds = promos.map((promo) => promo.id).toSet();
+        for (final line in cart.lines) {
+          if (line.promo != null && !availableIds.contains(line.promo!.id)) {
+            cart.setItemPromo(line.product.id, null);
+          }
+        }
+        if (cart.transactionPromo != null &&
+            !availableIds.contains(cart.transactionPromo!.id)) {
+          cart.setTransactionPromo(null);
+        }
+        setState(() {
+          _availablePromos = promos;
+          _promosError = null;
+        });
+      } on Exception catch (error) {
+        if (mounted) setState(() => _promosError = error.toString());
+      } finally {
+        if (mounted) setState(() => _promosLoading = false);
+      }
+    }
+
+    String _promoLabel(DiscountPromo promo) =>
+        '${promo.name} (${promo.type == DiscountPromoType.percentage ? '${promo.value}%' : formatCurrency(promo.value)})';
+
+    DiscountPromo? _promoById(List<DiscountPromo> promos, String? id) {
+      if (id == null || id.isEmpty) return null;
+      for (final promo in promos) {
+        if (promo.id == id) return promo;
+      }
+      return null;
+    }
+
+    Widget _itemPromoPicker(CartProvider cart, CartLine line) {
+      final promos = _availablePromos
+          .where((promo) => promo.scope == DiscountPromoScope.item)
+          .toList();
+      return DropdownButtonFormField<String>(
+        value: line.promo?.id ?? '',
+        decoration: const InputDecoration(
+          labelText: 'Diskon item',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('Tanpa diskon')),
+          ...promos.map(
+            (promo) => DropdownMenuItem(
+              value: promo.id,
+              child: Text(_promoLabel(promo), overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+        onChanged: _promosLoading || cart.isCheckingOut
+            ? null
+            : (id) => cart.setItemPromo(
+                  line.product.id,
+                  _promoById(promos, id),
+                ),
+      );
+    }
+
+    Widget _transactionPromoPicker(CartProvider cart) {
+      final promos = _availablePromos
+          .where((promo) => promo.scope == DiscountPromoScope.transaction)
+          .toList();
+      return DropdownButtonFormField<String>(
+        value: cart.transactionPromo?.id ?? '',
+        decoration: const InputDecoration(
+          labelText: 'Diskon transaksi',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('Tanpa promo')),
+          ...promos.map(
+            (promo) => DropdownMenuItem(
+              value: promo.id,
+              child: Text(_promoLabel(promo), overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ],
+        onChanged: _promosLoading || cart.isCheckingOut
+            ? null
+            : (id) => cart.setTransactionPromo(_promoById(promos, id)),
+      );
     }
   }
 
@@ -521,6 +622,10 @@ class _CartScreenState extends State<CartScreen> {
       total: cart.total,
       salesChannel: cart.salesChannel.name,
       commissionRate: cart.commissionRate,
+      discountAmount: cart.discountTotal,
+      transactionDiscount: cart.transactionDiscount,
+      promoId: cart.transactionPromo?.id,
+      promoName: cart.transactionPromo?.name,
       items: cart.lines
           .map(
             (line) => ScheduledOrderItem(
@@ -528,6 +633,9 @@ class _CartScreenState extends State<CartScreen> {
               productName: line.product.name,
               price: cart.unitPrice(line.product),
               qty: line.qty,
+              discountAmount: cart.lineDiscount(line),
+              promoId: line.promo?.id,
+              promoName: line.promo?.name,
             ),
           )
           .toList(),
@@ -704,6 +812,16 @@ class _CartScreenState extends State<CartScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      _itemPromoPicker(cart, line),
+                      if (line.promo != null)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            'Diskon: -${formatCurrency(cart.lineDiscount(line))}',
+                            style: TextStyle(color: colors.primary),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(
@@ -763,13 +881,13 @@ class _CartScreenState extends State<CartScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Subtotal',
+                            'Subtotal setelah diskon',
                             style: TextStyle(
                               color: colors.onSurfaceVariant,
                             ),
                           ),
                           Text(
-                            formatCurrency(cart.lineSubtotal(line)),
+                            formatCurrency(cart.lineTotal(line)),
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                             ),
@@ -792,6 +910,27 @@ class _CartScreenState extends State<CartScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_promosLoading) const LinearProgressIndicator(),
+                      if (_promosError != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Promo gagal dimuat: $_promosError',
+                            style: TextStyle(color: colors.error),
+                          ),
+                        ),
+                      _transactionPromoPicker(cart),
+                      const SizedBox(height: 8),
+                      if (cart.discountTotal > 0) ...[
+                        _summaryLine('Subtotal sebelum diskon', cart.subtotal),
+                        if (cart.itemsDiscount > 0)
+                          _summaryLine('Diskon item', -cart.itemsDiscount),
+                        if (cart.transactionDiscount > 0)
+                          _summaryLine(
+                            'Diskon transaksi',
+                            -cart.transactionDiscount,
+                          ),
+                      ],
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [

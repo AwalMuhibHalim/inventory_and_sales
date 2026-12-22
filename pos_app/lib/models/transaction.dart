@@ -32,6 +32,9 @@ class TransactionItem {
   double price;
   double? costPrice;
   final int qty;
+  double discountAmount;
+  String? promoId;
+  String? promoName;
 
   TransactionItem({
     required this.productId,
@@ -39,9 +42,12 @@ class TransactionItem {
     required this.price,
     this.costPrice,
     required this.qty,
+    this.discountAmount = 0,
+    this.promoId,
+    this.promoName,
   });
 
-  double get subtotal => price * qty;
+  double get subtotal => price * qty - discountAmount;
 
   Map<String, dynamic> toMap(String transactionId) {
     return {
@@ -51,6 +57,9 @@ class TransactionItem {
       'price': price,
       'cost_price': costPrice,
       'qty': qty,
+      'discount_amount': discountAmount,
+      'promo_id': promoId,
+      'promo_name': promoName,
     };
   }
 
@@ -61,6 +70,9 @@ class TransactionItem {
       price: (map['price'] as num).toDouble(),
       costPrice: (map['cost_price'] as num?)?.toDouble(),
       qty: map['qty'] as int,
+      discountAmount: (map['discount_amount'] as num?)?.toDouble() ?? 0,
+      promoId: map['promo_id'] as String?,
+      promoName: map['promo_name'] as String?,
     );
   }
 }
@@ -77,6 +89,9 @@ class SaleTransaction {
   final SalesChannel salesChannel;
   final double commissionRate;
   double platformFee;
+  double discountAmount;
+  String? promoId;
+  String? promoName;
   final List<TransactionItem> items;
 
   SaleTransaction({
@@ -89,13 +104,16 @@ class SaleTransaction {
     this.salesChannel = SalesChannel.store,
     this.commissionRate = 0,
     this.platformFee = 0,
+    this.discountAmount = 0,
+    this.promoId,
+    this.promoName,
     required this.items,
   }) : createdAt = createdAt ?? DateTime.now();
 
-  bool canModifyAt(DateTime now) =>
-      isWithinModificationWindow(date, now);
+  bool canModifyAt(DateTime now) => isWithinModificationWindow(date, now);
 
-  static bool isWithinModificationWindow(DateTime transactionDate, DateTime now) {
+  static bool isWithinModificationWindow(
+      DateTime transactionDate, DateTime now) {
     final elapsed = now.difference(transactionDate);
     return !elapsed.isNegative && elapsed <= modificationWindow;
   }
@@ -130,6 +148,9 @@ class SaleTransaction {
       'sales_channel': salesChannel.name,
       'commission_rate': commissionRate,
       'platform_fee': platformFee,
+      'discount_amount': discountAmount,
+      'promo_id': promoId,
+      'promo_name': promoName,
     };
   }
 
@@ -149,6 +170,9 @@ class SaleTransaction {
       salesChannel: SalesChannel.fromValue(map['sales_channel']),
       commissionRate: (map['commission_rate'] as num?)?.toDouble() ?? 0,
       platformFee: (map['platform_fee'] as num?)?.toDouble() ?? 0,
+      discountAmount: (map['discount_amount'] as num?)?.toDouble() ?? 0,
+      promoId: map['promo_id'] as String?,
+      promoName: map['promo_name'] as String?,
       items: items,
     );
   }

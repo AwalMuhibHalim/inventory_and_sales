@@ -4,6 +4,7 @@ Aplikasi Point of Sale (POS) dengan modul-modul utama:
 
 - **Inventory** — tambah, edit, hapus, dan cari produk; SKU produk baru dibuat otomatis; scan barcode untuk mencari produk; cetak label barcode Code 128 untuk produk fisik; kategori dikelola melalui master kategori; foto produk dapat disimpan; nama dan harga dapat dibaca dari foto price list.
 - **Penjualan** — cari produk dengan kamera pemindai barcode atau kata kunci, keranjang, pembayaran tunai, serta penjualan melalui Gojek, Shopee, atau Grab dengan perhitungan komisi.
+- **Master diskon & promo** — admin dapat mengatur promo nominal atau persentase untuk item maupun seluruh transaksi, lengkap dengan periode berlaku dan status aktif; promo dapat dipilih dari keranjang dan tersimpan pada riwayat/struk.
 - **Pemesanan terjadwal** — simpan pesanan dengan jadwal, data pengiriman, dan rekening pembayaran. Saat ditandai selesai, pesanan menjadi transaksi penjualan dan stok berkurang.
 - **Dashboard** — ringkasan penjualan hari ini, jumlah produk dan stok, serta peringatan stok menipis.
 - **Riwayat transaksi** — telusuri transaksi dan rincian item; ubah tanggal atau hapus transaksi dalam 1 minggu dari tanggal transaksi (stok dikembalikan saat transaksi dihapus); cetak struk atau bagikan rincian transaksi sebagai PDF.
@@ -39,7 +40,7 @@ membagikannya melalui menu berbagi perangkat, misalnya ke perangkat lain atau
 penyimpanan cloud. Pada perangkat baru, backup juga dapat dipulihkan langsung
 dari halaman setup akun; pada perangkat yang sudah digunakan, buka
 **Backup & Restore** dari dashboard. Backup mencakup produk dan foto, stok,
-transaksi beserta item, akun pengguna, serta pengaturan. Restore mengganti
+transaksi beserta item dan diskon, master promo, akun pengguna, serta pengaturan. Restore mengganti
 seluruh data lokal dan memerlukan backup dari versi skema aplikasi yang sama;
 akun dari backup dipakai untuk masuk kembali. File backup tidak dienkripsi dan
 memuat data sensitif, jadi bagikan hanya melalui saluran tepercaya.
@@ -60,6 +61,7 @@ lib/
 ├── main.dart                     # Entry point + setup Provider
 ├── models/
 │   ├── product.dart               # Model produk
+│   ├── discount_promo.dart        # Master diskon dan promo
 │   └── transaction.dart           # Model transaksi & item transaksi
 ├── services/
 │   ├── db_helper.dart              # Helper SQLite
@@ -80,6 +82,7 @@ lib/
 │   ├── sales_report_screen.dart
 │   ├── scheduled_orders_screen.dart
 │   ├── inventory_screen.dart
+│   ├── discount_promos_screen.dart # Master diskon dan promo
 │   ├── product_form_screen.dart
 │   ├── sales_screen.dart
 │   ├── cart_screen.dart

@@ -4,6 +4,8 @@ Aplikasi Point of Sale (POS) sederhana dengan dua modul utama:
 
 - **Inventory** — kelola produk, HPP/modal, harga jual, dan stok menipis.
 - **Penjualan** — checkout toko atau pencatatan manual Gojek, Shopee, dan Grab; stok otomatis berkurang.
+- **Diskon & promo** — admin dapat mengatur nominal/persentase per item atau per transaksi, periode berlaku, dan status aktif; promo bisa dipilih saat checkout maupun saat membuat pesanan terjadwal.
+- **Pemesanan terjadwal** — simpan pesanan dengan jadwal, pengiriman, rekening pembayaran, dan snapshot promo; saat selesai, diskon tetap tercatat pada transaksi.
 - **Dashboard** — ringkasan penjualan hari ini, total produk, total stok, dan peringatan stok menipis.
 - **Tampilan & peringatan stok** — ukuran teks aplikasi fleksibel dan ambang stok menipis dapat diatur per perangkat.
 - **Riwayat Transaksi** — daftar transaksi beserta saluran, omzet, komisi, pendapatan bersih, dan estimasi laba/margin. Edit tanggal dan penghapusan transaksi hanya tersedia maksimal 1 minggu dari tanggal transaksi; penghapusan mengembalikan stok item.
@@ -33,7 +35,7 @@ Admin membuka kartu **Backup & restore data** di dashboard, lalu memilih **Buat
 & bagikan backup**. Pilih aplikasi transfer/penyimpanan tepercaya untuk mengirim
 file `.posbackup`; di perangkat tujuan, pilih **Pulihkan backup perangkat lain**
 pada halaman setup akun atau buka menu yang sama dari dashboard. Backup meliputi
-produk dan foto, stok, riwayat transaksi dan item, akun pengguna, serta seluruh
+produk dan foto, stok, riwayat transaksi, diskon dan promo, akun pengguna, serta seluruh
 pengaturan lokal. Restore mengganti seluruh data perangkat tujuan secara atomik
 dan akan meminta login ulang menggunakan akun dari backup. Hanya file backup
 dengan versi skema yang sama yang diterima. File tidak dienkripsi dan memuat
@@ -56,6 +58,7 @@ lib/
 ├── main.dart                     # Entry point + setup Provider
 ├── models/
 │   ├── product.dart               # Model produk
+│   ├── discount_promo.dart        # Master diskon dan promo
 │   └── transaction.dart           # Model transaksi & item transaksi
 ├── services/
 │   ├── db_helper.dart             # Helper SQLite (CRUD produk & transaksi)
@@ -73,6 +76,7 @@ lib/
 │   ├── product_form_screen.dart   # Form tambah/edit produk
 │   ├── sales_screen.dart          # Pilih produk untuk dijual
 │   ├── cart_screen.dart           # Keranjang & checkout
+│   ├── discount_promos_screen.dart # Master diskon dan promo
 │   ├── history_screen.dart
 │   ├── sales_report_screen.dart    # Filter, grafik, dan rincian laporan penjualan
 │   └── transaction_detail_screen.dart

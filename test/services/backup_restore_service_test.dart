@@ -48,6 +48,9 @@ Map<String, Object?> _payload({
             'sales_channel': 'store',
             'commission_rate': 0.0,
             'platform_fee': 0.0,
+            'discount_amount': 0.0,
+            'promo_id': null,
+            'promo_name': null,
           },
         ],
         'transaction_items': [
@@ -59,6 +62,9 @@ Map<String, Object?> _payload({
             'price': 2000.0,
             'cost_price': 1000.0,
             'qty': 1,
+            'discount_amount': 0.0,
+            'promo_id': null,
+            'promo_name': null,
           },
         ],
         'users': [
@@ -74,6 +80,7 @@ Map<String, Object?> _payload({
         'app_settings': settings,
         'scheduled_orders': scheduledOrders,
         'bank_accounts': bankAccounts,
+        'discount_promos': const <Map<String, Object?>>[],
       },
     };
 
@@ -141,6 +148,10 @@ void main() {
           'total': 85000.0,
           'sales_channel': 'store',
           'commission_rate': 0.0,
+          'discount_amount': 0.0,
+          'transaction_discount': 0.0,
+          'promo_id': null,
+          'promo_name': null,
           'reminder_sent': 0,
           'items_json': '[]',
         },

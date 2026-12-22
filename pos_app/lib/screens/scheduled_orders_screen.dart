@@ -261,6 +261,10 @@ class _ScheduledOrdersScreenState extends State<ScheduledOrdersScreen> {
                         ),
                         Text(
                             'Subtotal pesanan: ${formatCurrency(order.total)}'),
+                        if (order.discountAmount > 0)
+                          Text(
+                            'Diskon promo${order.promoName == null ? '' : ' (${order.promoName})'}: -${formatCurrency(order.discountAmount)}',
+                          ),
                         Text(
                           'Biaya pengiriman: ${formatCurrency(order.shippingCost)}',
                         ),

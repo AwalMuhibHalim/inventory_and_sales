@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/product.dart';
+import '../models/discount_promo.dart';
 import '../models/transaction.dart';
 import '../services/db_helper.dart';
 import 'sync_provider.dart';
@@ -11,6 +12,7 @@ import 'sync_provider.dart';
 class CartLine {
   final Product product;
   int qty;
+  DiscountPromo? promo;
 
   CartLine({required this.product, this.qty = 1});
 
@@ -28,6 +30,7 @@ class CartProvider extends ChangeNotifier {
   bool _isCheckingOut = false;
   SalesChannel _salesChannel = SalesChannel.store;
   double _commissionRate = 0;
+  DiscountPromo? _transactionPromo;
 
   List<CartLine> get lines => _lines.values.toList();
   int get itemCount => _lines.values.fold(0, (sum, l) => sum + l.qty);
@@ -35,10 +38,17 @@ class CartProvider extends ChangeNotifier {
   double get commissionRate => _commissionRate;
   double get baseTotal =>
       _lines.values.fold(0.0, (sum, line) => sum + line.subtotal);
-  double get total =>
+  double get subtotal =>
       _lines.values.fold(0.0, (sum, line) => sum + lineSubtotal(line));
-  double get platformFee =>
-      _salesChannel.isPlatform ? (total * _commissionRate / 100).roundToDouble() : 0;
+  double get itemsDiscount =>
+      _lines.values.fold(0.0, (sum, line) => sum + lineDiscount(line));
+  double get transactionDiscount =>
+      _transactionPromo?.discountFor(subtotal - itemsDiscount) ?? 0;
+  double get discountTotal => itemsDiscount + transactionDiscount;
+  double get total => subtotal - discountTotal;
+  double get platformFee => _salesChannel.isPlatform
+      ? (total * _commissionRate / 100).roundToDouble()
+      : 0;
   double get netTotal => total - platformFee;
   bool get isEmpty => _lines.isEmpty;
   bool get isCheckingOut => _isCheckingOut;
@@ -48,6 +58,33 @@ class CartProvider extends ChangeNotifier {
       : product.price;
 
   double lineSubtotal(CartLine line) => unitPrice(line.product) * line.qty;
+
+  double lineDiscount(CartLine line) =>
+      (line.promo?.discountFor(unitPrice(line.product)) ?? 0) * line.qty;
+
+  double lineTotal(CartLine line) => lineSubtotal(line) - lineDiscount(line);
+
+  DiscountPromo? get transactionPromo => _transactionPromo;
+
+  void setItemPromo(String productId, DiscountPromo? promo) {
+    if (_isCheckingOut) return;
+    final line = _lines[productId];
+    if (line == null ||
+        (promo != null && promo.scope != DiscountPromoScope.item)) {
+      throw ArgumentError('Promo item tidak valid');
+    }
+    line.promo = promo;
+    notifyListeners();
+  }
+
+  void setTransactionPromo(DiscountPromo? promo) {
+    if (_isCheckingOut) return;
+    if (promo != null && promo.scope != DiscountPromoScope.transaction) {
+      throw ArgumentError('Promo transaksi tidak valid');
+    }
+    _transactionPromo = promo;
+    notifyListeners();
+  }
 
   void setSalesChannel(SalesChannel channel, double commissionRate) {
     if (_isCheckingOut) return;
@@ -94,18 +131,21 @@ class CartProvider extends ChangeNotifier {
     } else {
       line.qty -= 1;
     }
+    if (_lines.isEmpty) _transactionPromo = null;
     notifyListeners();
   }
 
   void removeProduct(String productId) {
     if (_isCheckingOut) return;
     _lines.remove(productId);
+    if (_lines.isEmpty) _transactionPromo = null;
     notifyListeners();
   }
 
   void clear() {
     if (_isCheckingOut) return;
     _lines.clear();
+    _transactionPromo = null;
     notifyListeners();
   }
 
@@ -136,6 +176,9 @@ class CartProvider extends ChangeNotifier {
                 productName: l.product.name,
                 price: unitPrice(l.product),
                 qty: l.qty,
+                discountAmount: lineDiscount(l),
+                promoId: l.promo?.id,
+                promoName: l.promo?.name,
               ))
           .toList();
 
@@ -146,6 +189,9 @@ class CartProvider extends ChangeNotifier {
         amountPaid: amountPaid,
         salesChannel: _salesChannel,
         commissionRate: _commissionRate,
+        discountAmount: discountTotal,
+        promoId: _transactionPromo?.id,
+        promoName: _transactionPromo?.name,
         items: items,
       );
 
@@ -153,6 +199,7 @@ class CartProvider extends ChangeNotifier {
       _lines.clear();
       _salesChannel = SalesChannel.store;
       _commissionRate = 0;
+      _transactionPromo = null;
       unawaited(_sync?.syncTransactionInBackground(transaction));
       return transaction;
     } finally {

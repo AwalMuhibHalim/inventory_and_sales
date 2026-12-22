@@ -33,6 +33,9 @@ class BackupRestoreService {
       'sales_channel',
       'commission_rate',
       'platform_fee',
+      'discount_amount',
+      'promo_id',
+      'promo_name',
     },
     'transaction_items': {
       'id',
@@ -42,6 +45,9 @@ class BackupRestoreService {
       'price',
       'cost_price',
       'qty',
+      'discount_amount',
+      'promo_id',
+      'promo_name',
     },
     'users': {
       'id',
@@ -67,6 +73,10 @@ class BackupRestoreService {
       'total',
       'sales_channel',
       'commission_rate',
+      'discount_amount',
+      'transaction_discount',
+      'promo_id',
+      'promo_name',
       'reminder_sent',
       'items_json',
     },
@@ -75,6 +85,16 @@ class BackupRestoreService {
       'bank_name',
       'account_holder',
       'account_number',
+    },
+    'discount_promos': {
+      'id',
+      'name',
+      'scope',
+      'type',
+      'value',
+      'starts_at',
+      'ends_at',
+      'is_active',
     },
   };
 
@@ -239,14 +259,20 @@ class BackupRestoreService {
           numberValue('amount_paid') &&
           numberValue('change_due') &&
           numberValue('commission_rate') &&
-          numberValue('platform_fee'),
+          numberValue('platform_fee') &&
+          numberValue('discount_amount') &&
+          (row['promo_id'] == null || stringValue('promo_id')) &&
+          (row['promo_name'] == null || stringValue('promo_name')),
       'transaction_items' => row['id'] is int &&
           stringValue('transaction_id') &&
           stringValue('product_id') &&
           stringValue('product_name') &&
           numberValue('price') &&
           nullableNumberValue('cost_price') &&
-          row['qty'] is int,
+          row['qty'] is int &&
+          numberValue('discount_amount') &&
+          (row['promo_id'] == null || stringValue('promo_id')) &&
+          (row['promo_name'] == null || stringValue('promo_name')),
       'users' => stringValue('id') &&
           stringValue('username') &&
           stringValue('password_salt') &&
@@ -269,8 +295,20 @@ class BackupRestoreService {
           numberValue('total') &&
           stringValue('sales_channel') &&
           numberValue('commission_rate') &&
+          numberValue('discount_amount') &&
+          numberValue('transaction_discount') &&
+          (row['promo_id'] == null || stringValue('promo_id')) &&
+          (row['promo_name'] == null || stringValue('promo_name')) &&
           row['reminder_sent'] is int &&
           stringValue('items_json'),
+      'discount_promos' => stringValue('id') &&
+          stringValue('name') &&
+          const {'item', 'transaction'}.contains(row['scope']) &&
+          const {'percentage', 'nominal'}.contains(row['type']) &&
+          numberValue('value') &&
+          DateTime.tryParse(row['starts_at']! as String) != null &&
+          DateTime.tryParse(row['ends_at']! as String) != null &&
+          row['is_active'] is int,
       'bank_accounts' => stringValue('id') &&
           stringValue('bank_name') &&
           stringValue('account_holder') &&

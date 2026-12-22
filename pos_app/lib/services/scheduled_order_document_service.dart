@@ -54,6 +54,16 @@ class ScheduledOrderDocumentService {
             },
           ),
           pw.SizedBox(height: 16),
+          if (order.discountAmount > 0)
+            _line(
+              'Subtotal sebelum diskon',
+              formatCurrency(order.total + order.discountAmount),
+            ),
+          if (order.discountAmount > 0)
+            _line(
+              'Diskon promo${order.promoName == null ? '' : ' (${order.promoName})'}',
+              '-${formatCurrency(order.discountAmount)}',
+            ),
           _line('Subtotal produk', formatCurrency(order.total)),
           _line('Biaya pengiriman', formatCurrency(order.shippingCost)),
           pw.Divider(),

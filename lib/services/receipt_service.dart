@@ -66,6 +66,11 @@ class ReceiptService {
                             pw.Text(_money(item.subtotal),
                                 style: const pw.TextStyle(fontSize: 8)),
                           ]),
+                      if (item.discountAmount > 0)
+                        pw.Text(
+                          'Diskon ${item.promoName ?? ''}: -${_money(item.discountAmount)}',
+                          style: const pw.TextStyle(fontSize: 7),
+                        ),
                     ]),
               )),
           pw.Divider(),
